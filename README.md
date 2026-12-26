@@ -9,8 +9,8 @@ Forja360 prepares your own Xbox 360 games for a modded console running the Auror
 | Part | State |
 |---|---|
 | Downloads: MediaFire, Pixeldrain, Internet Archive, direct links | Works and resumes after an interruption; tested mostly against a local server |
-| Extraction: ZIP, 7z, RAR, multi-part, passwords | Library only, not connected to the queue yet; not tested with RAR files made by WinRAR |
-| Detection: ISO, XEX folder, GOD, DLC and updates | Library only, not connected to the queue yet; not tested with a complete ISO |
+| Extraction: ZIP, 7z, RAR, multi-part, passwords | Works, runs after each download; not tested with RAR files made by WinRAR |
+| Detection: ISO, XEX folder, GOD, DLC and updates | Works, runs after extraction; not tested with a complete ISO |
 | ISO → GOD | Output matches `iso2god` on test images |
 | Aurora covers (`.asset`) | Same structure as real files; not yet seen on a console |
 | Verified USB copy (FAT32) | Library only; not yet tested on a real drive |
@@ -39,7 +39,9 @@ sudo dnf install rust cargo aria2 7zip unar
 cargo build --release
 ./target/release/forja doctor   # checks the external tools
 ./target/release/forja          # lists the commands
-./target/release/forja add <links>   # Ctrl+C stops, `forja resume` continues
+./target/release/forja add <links>   # downloads, extracts and identifies; Ctrl+C stops
+./target/release/forja resume        # continues where it stopped
+./target/release/forja queue         # shows every download and the games found
 ```
 
 ## Safety

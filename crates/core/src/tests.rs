@@ -6,10 +6,10 @@ use std::{
 
 use super::*;
 
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl TempDir {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = env::temp_dir().join(format!("forja-core-{}-{n}", std::process::id()));
@@ -17,7 +17,7 @@ impl TempDir {
         Self(dir)
     }
 
-    fn queue(&self) -> Queue {
+    pub(crate) fn queue(&self) -> Queue {
         Queue::open(&self.0).unwrap()
     }
 }
@@ -28,7 +28,7 @@ impl Drop for TempDir {
     }
 }
 
-fn remote(link: &str, name: &str) -> RemoteFile {
+pub(crate) fn remote(link: &str, name: &str) -> RemoteFile {
     RemoteFile {
         name: name.into(),
         size: Some(4),

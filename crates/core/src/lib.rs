@@ -4,7 +4,10 @@ use std::{
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -14,13 +17,17 @@ use forja_download::{Aria2, State, Status};
 use forja_resolvers::RemoteFile;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
+mod groups;
+pub use forja_extract::ExtractError;
+pub use groups::{Game, Group, detect, extract};
+
 const MAX_DOWNLOADS: usize = 2;
 const TICK: Duration = Duration::from_millis(500);
 /// Failed status requests in a row before giving up on a live aria2.
 const MAX_SILENCE: u32 = 5;
 /// Waits, in ticks, between attempts while there is no connection: 5 s to 1 min.
 const PAUSES: [u32; 5] = [10, 30, 60, 120, 120];
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const COLUMNS: &str = "id, link, name, size, sha256, sha1, version, dir, state, message";
 /// The fragment holds a link pasted by hand: it does not tell files apart.
 const LINK_KEY: &str = "substr(link, 1, instr(link || '#', '#') - 1)";
@@ -131,6 +138,10 @@ pub enum Event<'a> {
     Failed(&'a File, &'a str),
     /// No connection: the reason and how long until the next attempt.
     Offline(&'a str, Duration),
+    /// A group started a step or finished.
+    Group(&'a Group),
+    /// A temporary folder left by an extraction that was killed.
+    Leftover(&'a Path),
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -147,6 +158,30 @@ pub struct Summary {
     pub interrupted: bool,
     /// Stopped for lack of connection: the rest is still pending.
     pub offline: bool,
+    /// Groups extracted and examined.
+    pub ready: usize,
+    pub groups_failed: usize,
+    pub locked: usize,
+}
+
+impl Summary {
+    fn count(&mut self, group: &Group) {
+        match group.state.as_str() {
+            "done" => self.ready += 1,
+            "error" => self.groups_failed += 1,
+            "password needed" => self.locked += 1,
+            _ => {}
+        }
+    }
+}
+
+/// Sets the flag even if the thread panics: the other one waits for it.
+struct SetOnDrop<'a>(&'a AtomicBool);
+
+impl Drop for SetOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
 }
 
 /// Marks an error as a connection problem.
@@ -313,6 +348,7 @@ impl Queue {
                         "UPDATE files SET state = 'pending', message = NULL WHERE id = ?1",
                         [known.id],
                     )?;
+                    forget_group(&tx, &known.dir.to_string_lossy())?;
                     added.requeued += 1;
                 }
                 continue;
@@ -330,6 +366,7 @@ impl Queue {
 
         for files in groups.into_values() {
             let dir = free_dir(&tx, &dir, &files)?;
+            forget_group(&tx, &dir)?;
             for (name, file) in files {
                 added.new += tx.execute(
                     "INSERT INTO files (link, name, size, sha256, sha1, version, dir)
@@ -365,24 +402,86 @@ impl Queue {
 
     /// Puts the ones that failed back in the queue.
     pub fn retry_failed(&self) -> Result<usize> {
-        Ok(self.db.execute(
-            "UPDATE files SET state = 'pending', message = NULL WHERE state = 'error'",
-            [],
-        )?)
+        let mut count = 0;
+        for table in ["files", "groups"] {
+            count += self.db.execute(
+                &format!(
+                    "UPDATE {table} SET state = 'pending', message = NULL WHERE state = 'error'"
+                ),
+                [],
+            )?;
+        }
+        Ok(count)
     }
 
-    /// Downloads what is pending until it is finished or `stop` becomes true.
-    pub fn download(&self, stop: &AtomicBool, on_event: impl FnMut(Event)) -> Result<Summary> {
-        // Two processes downloading the same file would break it. Released when closed.
+    /// Two processes working on the same files would break them. Released when closed.
+    fn lock(&self) -> Result<fs::File> {
         let lock = fs::File::create(self.data_dir.join("queue.lock"))?;
         match lock.try_lock() {
-            Ok(()) => {}
+            Ok(()) => Ok(lock),
             Err(fs::TryLockError::WouldBlock) => {
                 bail!("another Forja is already running; what is pending stays in the queue")
             }
-            Err(fs::TryLockError::Error(err)) => return Err(err.into()),
+            Err(fs::TryLockError::Error(err)) => Err(err.into()),
         }
+    }
+
+    /// Downloads and processes what is pending until it is finished or `stop` becomes true.
+    pub fn download(&self, stop: &AtomicBool, mut on_event: impl FnMut(Event)) -> Result<Summary> {
+        let _lock = self.lock()?;
         self.recover()?;
+        self.db.execute(
+            "UPDATE groups SET state = 'pending' WHERE state = 'working'",
+            [],
+        )?;
+        for path in self.leftovers()? {
+            on_event(Event::Leftover(&path));
+        }
+
+        let downloaded = AtomicBool::new(false);
+        let (sender, receiver) = mpsc::channel::<Group>();
+        let data_dir = &self.data_dir;
+        let mut groups = Summary::default();
+        let mut summary = thread::scope(|scope| {
+            // Extracting takes minutes: it goes on its own thread, with its own connection.
+            let worker = scope.spawn(|| {
+                let sender = sender;
+                Queue::open(data_dir)?.process_groups(&downloaded, stop, &mut |group| {
+                    let _ = sender.send(group.clone());
+                })
+            });
+            let finish = SetOnDrop(&downloaded);
+            let mut show = |event: Option<Event>| {
+                for group in receiver.try_iter() {
+                    groups.count(&group);
+                    on_event(Event::Group(&group));
+                }
+                if let Some(event) = event {
+                    on_event(event);
+                }
+            };
+            let result = self.download_files(stop, |event| show(Some(event)));
+            drop(finish);
+            while !worker.is_finished() {
+                show(None);
+                thread::sleep(Duration::from_millis(50));
+            }
+            show(None);
+            worker
+                .join()
+                .unwrap_or_else(|_| Err(anyhow!("the extraction thread crashed")))?;
+            result
+        })?;
+        summary.interrupted = stop.load(Ordering::Relaxed);
+        Ok(Summary {
+            ready: groups.ready,
+            groups_failed: groups.groups_failed,
+            locked: groups.locked,
+            ..summary
+        })
+    }
+
+    fn download_files(&self, stop: &AtomicBool, on_event: impl FnMut(Event)) -> Result<Summary> {
         if self.next(&HashSet::new())?.is_none() {
             return Ok(Summary::default());
         }
@@ -544,6 +643,8 @@ impl Queue {
                 if stop.load(Ordering::Relaxed) {
                     return Ok(());
                 }
+                // Nothing is active, but it lets the caller show what the groups are doing.
+                on_event(Event::Progress(&active));
                 thread::sleep(tick);
             }
             unreachable.clear();
@@ -639,13 +740,17 @@ fn create_tables(db: &mut Connection) -> Result<()> {
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Another process may have created them in the meantime.
-    match version(&tx)? {
-        SCHEMA_VERSION => return Ok(()),
-        0 => {}
-        _ => bail!("the queue belongs to a different version of Forja"),
+    let found = version(&tx)?;
+    if found == SCHEMA_VERSION {
+        return Ok(());
     }
-    tx.execute_batch(&format!(
-        "CREATE TABLE files (
+    ensure!(
+        found < SCHEMA_VERSION,
+        "the queue was made by a newer version of Forja"
+    );
+    if found < 1 {
+        tx.execute_batch(&format!(
+            "CREATE TABLE files (
             id INTEGER PRIMARY KEY,
             link TEXT NOT NULL,
             name TEXT NOT NULL,
@@ -659,10 +764,36 @@ fn create_tables(db: &mut Connection) -> Result<()> {
             message TEXT,
             UNIQUE (dir, name)
         ) STRICT;
-        CREATE UNIQUE INDEX files_link ON files ({LINK_KEY});
+        CREATE UNIQUE INDEX files_link ON files ({LINK_KEY});"
+        ))?;
+    }
+    tx.execute_batch(&format!(
+        "CREATE TABLE groups (
+            dir TEXT PRIMARY KEY,
+            output TEXT NOT NULL,
+            step TEXT NOT NULL DEFAULT 'extract' CHECK (step IN ('extract', 'detect')),
+            state TEXT NOT NULL DEFAULT 'pending'
+                CHECK (state IN ('pending', 'working', 'done', 'error', 'password needed')),
+            message TEXT
+        ) STRICT;
+        CREATE TABLE games (
+            dir TEXT NOT NULL,
+            path BLOB NOT NULL,
+            kind TEXT NOT NULL,
+            name TEXT,
+            title_id INTEGER NOT NULL,
+            media_id INTEGER NOT NULL
+        ) STRICT;
         PRAGMA user_version = {SCHEMA_VERSION};"
     ))?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Its files changed: it has to be extracted and examined again.
+fn forget_group(db: &Connection, dir: &str) -> Result<()> {
+    db.execute("DELETE FROM games WHERE dir = ?1", [dir])?;
+    db.execute("DELETE FROM groups WHERE dir = ?1", [dir])?;
     Ok(())
 }
 

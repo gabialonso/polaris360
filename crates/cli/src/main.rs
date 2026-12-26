@@ -1,20 +1,23 @@
 use std::{
     env, fs,
-    io::{self, IsTerminal, Write},
+    io::{self, BufRead, BufReader, IsTerminal, Write},
     path::Path,
     process::{Command, ExitCode},
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use anyhow::{Context, bail};
-use forja_core::{Event, Queue};
+use anyhow::{Context, bail, ensure};
+use forja_core::{Event, ExtractError, Game, Group, Queue, Summary};
 
 const USAGE: &str = "\
 Usage:
   forja add [--dir <folder>] <links...>   add to the queue and download
   forja resume                            resume what is pending
   forja retry                             try again what failed
-  forja queue                             list the queue
+  forja queue                             list the queue and the games found
+  forja password <group>                  extract a group that needs a password
+  forja extract <archive> <new_folder>    extract a ZIP, 7z or RAR
+  forja detect <folder>                   list the games in a folder
   forja doctor                            check the tools Forja needs
   forja cover <image> <TitleID: 8 hex digits> <output_folder>
   forja god <iso> <output_folder>
@@ -166,6 +169,8 @@ fn resolve(url: &str) -> anyhow::Result<()> {
 }
 
 static STOP: AtomicBool = AtomicBool::new(false);
+/// The terminal is not showing what is typed.
+static HIDDEN: AtomicBool = AtomicBool::new(false);
 
 fn open_queue() -> anyhow::Result<Queue> {
     Queue::open(&forja_core::data_dir()?)
@@ -173,6 +178,11 @@ fn open_queue() -> anyhow::Result<Queue> {
 
 fn catch_ctrl_c() -> anyhow::Result<()> {
     ctrlc::set_handler(|| {
+        // Nothing is running while the password is typed.
+        if HIDDEN.load(Ordering::Relaxed) {
+            let _ = echo(true);
+            std::process::exit(130);
+        }
         // Second time: leave now. aria2c exits on its own when it sees that Forja is gone.
         if STOP.swap(true, Ordering::Relaxed) {
             std::process::exit(130);
@@ -183,6 +193,31 @@ fn catch_ctrl_c() -> anyhow::Result<()> {
         );
     })
     .context("could not set up Ctrl+C")
+}
+
+fn echo(on: bool) -> anyhow::Result<()> {
+    let status = Command::new("stty")
+        .arg(if on { "echo" } else { "-echo" })
+        .stdin(fs::File::open("/dev/tty").context("a terminal is needed to type the password")?)
+        .status()
+        .context("could not run stty")?;
+    ensure!(status.success(), "could not hide the password");
+    HIDDEN.store(!on, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Asks on the terminal, without showing what is typed.
+fn ask_password() -> anyhow::Result<String> {
+    echo(false)?;
+    let _ = write!(io::stderr(), "Password: ");
+    let mut line = String::new();
+    let read = fs::File::open("/dev/tty").and_then(|tty| BufReader::new(tty).read_line(&mut line));
+    echo(true)?;
+    let _ = writeln!(io::stderr());
+    read.context("could not read the password")?;
+    let password = line.trim_end_matches(['\r', '\n']);
+    ensure!(!password.is_empty(), "no password was typed");
+    Ok(password.to_owned())
 }
 
 fn add(links: &[&str], dir: Option<&Path>) -> anyhow::Result<ExitCode> {
@@ -250,29 +285,108 @@ fn download(queue: &Queue, failed_links: usize) -> anyhow::Result<ExitCode> {
             Event::Failed(file, message) => {
                 say!("Error: {}: {}", clean(&file.name), clean(message));
             }
+            Event::Group(group) => show_group(group),
+            Event::Leftover(path) => say!(
+                "Left by an extraction that was cut short, you can delete it: {}",
+                clean(&path.to_string_lossy())
+            ),
             Event::Offline(reason, wait) => {
                 say!("{}. Next attempt in {} s", clean(reason), wait.as_secs());
             }
         }
         let _ = io::stdout().flush();
     })?;
-    let failed = summary.failed + failed_links;
-    say!("Done: {}, failed: {failed}", summary.done);
+    Ok(finish(&summary, failed_links))
+}
+
+fn finish(summary: &Summary, failed_links: usize) -> ExitCode {
+    let failed = summary.failed + summary.groups_failed + failed_links;
+    say!(
+        "Downloaded: {}, processed: {}, waiting for a password: {}, failed: {failed}",
+        summary.done,
+        summary.ready,
+        summary.locked
+    );
     if summary.interrupted {
         say!("Stopped. To resume: forja resume");
-        return Ok(ExitCode::from(130));
+        return ExitCode::from(130);
     }
     if summary.offline {
         say!("No connection: the rest is still pending. To resume: forja resume");
     }
-    if summary.failed > 0 {
+    if summary.failed + summary.groups_failed > 0 {
         say!("To try again: forja retry");
     }
-    Ok(if failed > 0 || summary.offline {
+    if failed > 0 || summary.locked > 0 || summary.offline {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
-    })
+    }
+}
+
+fn show_group(group: &Group) {
+    let name = clean(&group.name());
+    let message = clean(group.message.as_deref().unwrap_or_default());
+    match group.state.as_str() {
+        "working" => say!("Extracting: {name}"),
+        "error" => say!("Error: {name}: {message}"),
+        "password needed" => say!("{name}: {message}. To type it: forja password {name:?}"),
+        "done" if group.games.is_empty() => say!("{name}: {message}"),
+        "done" => {
+            say!("Ready: {name}");
+            group.games.iter().for_each(show_game);
+        }
+        _ => {}
+    }
+}
+
+fn show_game(game: &Game) {
+    say!(
+        "    {}  {}  TitleID {:08X}  MediaID {:08X}  {}",
+        clean(game.name.as_deref().unwrap_or("(unnamed)")),
+        game.kind,
+        game.title_id,
+        game.media_id,
+        clean(&game.path.to_string_lossy())
+    );
+}
+
+fn password(name: &str) -> anyhow::Result<ExitCode> {
+    catch_ctrl_c()?;
+    let queue = open_queue()?;
+    let group = queue.locked(name)?;
+    let password = ask_password()?;
+    let summary = queue.unlock(group, &password, &STOP, |event| {
+        if let Event::Group(group) = event {
+            show_group(group);
+        }
+    })?;
+    Ok(finish(&summary, 0))
+}
+
+fn extract(archive: &Path, dest: &Path) -> anyhow::Result<ExitCode> {
+    catch_ctrl_c()?;
+    let result = match forja_core::extract(archive, dest, None, &STOP) {
+        Err(ExtractError::NeedsPassword) if !STOP.load(Ordering::Relaxed) => {
+            forja_core::extract(archive, dest, Some(&ask_password()?), &STOP)
+        }
+        result => result,
+    };
+    if result.is_err() && STOP.load(Ordering::Relaxed) {
+        return Ok(ExitCode::from(130));
+    }
+    result?;
+    say!("Extracted: {}", clean(&dest.to_string_lossy()));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn detect(dir: &Path) -> anyhow::Result<()> {
+    let games = forja_core::detect(dir)?;
+    if games.is_empty() {
+        say!("No game recognized in {}", clean(&dir.to_string_lossy()));
+    }
+    games.iter().for_each(show_game);
+    Ok(())
 }
 
 fn resume(retry_failed: bool) -> anyhow::Result<ExitCode> {
@@ -285,7 +399,8 @@ fn resume(retry_failed: bool) -> anyhow::Result<ExitCode> {
 }
 
 fn show_queue() -> anyhow::Result<()> {
-    let files = open_queue()?.list()?;
+    let queue = open_queue()?;
+    let files = queue.list()?;
     if files.is_empty() {
         say!("The queue is empty");
     }
@@ -298,6 +413,19 @@ fn show_queue() -> anyhow::Result<()> {
             file.message
                 .map_or(String::new(), |message| format!("  ({})", clean(&message)))
         );
+    }
+    for group in queue.groups()? {
+        say!(
+            "{}: {}, {}{}",
+            clean(&group.name()),
+            group.step,
+            group.state,
+            group
+                .message
+                .as_ref()
+                .map_or(String::new(), |message| format!("  ({})", clean(message)))
+        );
+        group.games.iter().for_each(show_game);
     }
     Ok(())
 }
@@ -338,6 +466,12 @@ fn main() -> ExitCode {
         ("resume", []) => resume(false),
         ("retry", []) => resume(true),
         ("queue", []) => show_queue().map(ok),
+        ("password", [group]) => match group.to_str() {
+            Some(group) => password(group),
+            None => return usage_error("Invalid group"),
+        },
+        ("extract", [archive, dest]) => extract(archive, dest),
+        ("detect", [dir]) => detect(dir).map(ok),
         ("doctor", []) => doctor().map(ok),
         ("cover", [image, id, out_dir]) => match id.to_str().and_then(parse_title_id) {
             Some(id) => cover(image, id, out_dir).map(ok),
