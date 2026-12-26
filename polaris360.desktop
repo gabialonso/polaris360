@@ -2,7 +2,7 @@
 Name=Polaris360
 GenericName=Xbox 360 Game Preparation Tool
 Comment=Prepares Xbox 360 games for modded consoles running the Aurora dashboard
-Exec=env LC_ALL=es_ES.UTF-8 %PREFIX%/target/release/polaris360
+Exec=%PREFIX%/target/release/polaris360
 Icon=%PREFIX%/docs/brand/icon-256.png
 Type=Application
 Categories=Game;

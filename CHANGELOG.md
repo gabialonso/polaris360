@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.2] — 2026-12-26
+
+### Fixed
+- **Spanish UI**: removed the forced `LC_ALL=es_ES.UTF-8`/`LANG` override (the `es_ES.UTF-8` locale is not generated on this system, which caused errors). The bundled Spanish translation is now loaded via `slint::select_bundled_translation("es")` alone, which works regardless of system locales.
+
+### Changed
+- **UI theme ("Glowstick")**: bright lime accent (`#b9ec2c`) on near-black backgrounds (`#000000` window, `#0a0a0a` bar, `#111111` panels), replacing the previous sober dark-green palette.
+- **Desktop entry**: dropped `LC_ALL` from the `Exec` line since the UI language is now forced from code.
+
 ## [0.1.1] — 2026-12-26
 
 ### Fixed
