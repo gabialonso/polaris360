@@ -6,7 +6,7 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("forja-usb-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("polaris-usb-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("src/sub/empty")).unwrap();
         fs::create_dir(dir.join("usb")).unwrap();
@@ -179,7 +179,7 @@ fn leftover_of_a_cut_copy_is_redone_and_others_are_kept() {
     fs::create_dir_all(dir.path("usb/Content/game")).unwrap();
     let left = dir.path("usb").join(part(a));
     fs::write(&left, "half done").unwrap();
-    let foreign = dir.path("usb/Content/game/.forja-0000000000000000.part");
+    let foreign = dir.path("usb/Content/game/.polaris-0000000000000000.part");
     fs::write(&foreign, "foreign").unwrap();
     dir.copy(&mut |_| true).unwrap();
     assert!(!left.exists());

@@ -12,7 +12,7 @@ struct Temp(PathBuf);
 
 impl Temp {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("forja-test-{}", random_hex().unwrap()));
+        let dir = std::env::temp_dir().join(format!("polaris-test-{}", random_hex().unwrap()));
         fs::create_dir(&dir).unwrap();
         Self(dir)
     }
@@ -304,8 +304,8 @@ fn retries_when_the_port_is_busy() {
 
 /// Runs itself again: the child exits without running Drop.
 #[test]
-fn aria2_dies_with_forja() {
-    const VAR: &str = "FORJA_TEST_ORPHAN";
+fn aria2_dies_with_polaris() {
+    const VAR: &str = "POLARIS_TEST_ORPHAN";
     if let Some(file) = std::env::var_os(VAR) {
         let aria = Aria2::start(1).unwrap();
         fs::write(file, aria.child.borrow().id().to_string()).unwrap();
@@ -314,7 +314,7 @@ fn aria2_dies_with_forja() {
     let tmp = Temp::new();
     let file = tmp.0.join("pid");
     let status = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "tests::aria2_dies_with_forja"])
+        .args(["--exact", "tests::aria2_dies_with_polaris"])
         .env(VAR, &file)
         .stdout(Stdio::null())
         .status()

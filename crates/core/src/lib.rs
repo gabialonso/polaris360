@@ -13,13 +13,13 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use forja_download::{Aria2, State, Status};
-use forja_resolvers::RemoteFile;
+use polaris_download::{Aria2, State, Status};
+use polaris_resolvers::RemoteFile;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
 mod groups;
-pub use forja_extract::ExtractError;
 pub use groups::{Game, Group, detect, extract};
+pub use polaris_extract::ExtractError;
 
 const MAX_DOWNLOADS: usize = 2;
 const TICK: Duration = Duration::from_millis(500);
@@ -205,8 +205,8 @@ trait Backend {
 
 impl Backend for Aria2 {
     fn direct(&self, link: &str) -> Result<RemoteFile> {
-        forja_resolvers::direct(link).map_err(|err| {
-            if forja_resolvers::is_offline(&err) {
+        polaris_resolvers::direct(link).map_err(|err| {
+            if polaris_resolvers::is_offline(&err) {
                 err.context(Offline)
             } else {
                 err
@@ -227,7 +227,7 @@ impl Backend for Aria2 {
     }
 }
 
-/// `$XDG_DATA_HOME/forja360`, by default `~/.local/share/forja360`.
+/// `$XDG_DATA_HOME/polaris360`, by default `~/.local/share/polaris360`.
 pub fn data_dir() -> Result<PathBuf> {
     let base = match env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
         Some(dir) if dir.is_absolute() => dir,
@@ -235,7 +235,7 @@ pub fn data_dir() -> Result<PathBuf> {
             .context("could not find the home folder")?
             .join(".local/share"),
     };
-    Ok(base.join("forja360"))
+    Ok(base.join("polaris360"))
 }
 
 /// A name from the network, usable as a single path component.
@@ -420,7 +420,7 @@ impl Queue {
         match lock.try_lock() {
             Ok(()) => Ok(lock),
             Err(fs::TryLockError::WouldBlock) => {
-                bail!("another Forja is already running; what is pending stays in the queue")
+                bail!("another Polaris is already running; what is pending stays in the queue")
             }
             Err(fs::TryLockError::Error(err)) => Err(err.into()),
         }
@@ -507,7 +507,7 @@ impl Queue {
         summary.interrupted = stop.load(Ordering::Relaxed);
         // When stopping, aria2 may exit first and no longer respond.
         if !summary.interrupted {
-            result.map_err(|err| anyhow!("{err:#}. To resume: forja resume"))?;
+            result.map_err(|err| anyhow!("{err:#}. To resume: polaris resume"))?;
         }
         Ok(summary)
     }
@@ -667,7 +667,7 @@ impl Queue {
             message.to_owned()
         } else {
             format!(
-                "{message}. To start over, delete {} and run `forja retry`",
+                "{message}. To start over, delete {} and run `polaris retry`",
                 files.join(" and ")
             )
         };
@@ -746,7 +746,7 @@ fn create_tables(db: &mut Connection) -> Result<()> {
     }
     ensure!(
         found < SCHEMA_VERSION,
-        "the queue was made by a newer version of Forja"
+        "the queue was made by a newer version of Polaris"
     );
     if found < 1 {
         tx.execute_batch(&format!(
@@ -798,7 +798,7 @@ fn forget_group(db: &Connection, dir: &str) -> Result<()> {
 }
 
 /// Subfolder for a group: it joins the parts already in the queue, without touching files of the
-/// same name or folders that Forja did not create.
+/// same name or folders that Polaris did not create.
 fn free_dir(
     db: &Connection,
     parent: &Path,

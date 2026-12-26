@@ -15,8 +15,8 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
-use forja_extract::{ExtractError, is_archive};
-use forja_xbox::{Detected, Kind};
+use polaris_extract::{ExtractError, is_archive};
+use polaris_xbox::{Detected, Kind};
 use rusqlite::params;
 
 use crate::{Event, Queue, Summary};
@@ -76,7 +76,7 @@ impl Group {
 
 /// The games in a folder.
 pub fn detect(dir: &Path) -> Result<Vec<Game>> {
-    Ok(forja_xbox::detect(dir)?
+    Ok(polaris_xbox::detect(dir)?
         .into_iter()
         .map(Game::from)
         .collect())
@@ -94,7 +94,7 @@ pub fn extract(
         let work = scope.spawn(move || {
             // /proc/thread-self only makes sense read from the thread itself.
             let _ = sender.send(fs::canonicalize("/proc/thread-self"));
-            forja_extract::extract(archive, dest, password)
+            polaris_extract::extract(archive, dest, password)
         });
         let task = receiver.recv();
         while !work.is_finished() {
@@ -143,7 +143,7 @@ fn extract_all(
 
 /// Archives inside `dir`, except in the folders of already extracted games: there they are theirs.
 fn inner_archives(dir: &Path) -> Result<Vec<PathBuf>> {
-    let games: Vec<_> = forja_xbox::detect(dir)?
+    let games: Vec<_> = polaris_xbox::detect(dir)?
         .into_iter()
         .filter(|game| matches!(game.kind, Kind::XexFolder | Kind::XbeFolder))
         .map(|game| game.path)
@@ -214,7 +214,7 @@ impl Queue {
             .filter(|group| group.name() == name || group.dir == Path::new(name))
             .collect();
         match found.len() {
-            0 => bail!("no group called {name:?} is waiting for a password; see `forja queue`"),
+            0 => bail!("no group called {name:?} is waiting for a password; see `polaris queue`"),
             1 => Ok(found.remove(0)),
             _ => bail!(
                 "several groups are called {name:?}; use the path: {}",
@@ -398,7 +398,11 @@ impl Queue {
         let mut found = Vec::new();
         for group in self.groups()? {
             for entry in fs::read_dir(&group.dir).into_iter().flatten().flatten() {
-                if entry.file_name().as_bytes().starts_with(b".forja-extract-") {
+                if entry
+                    .file_name()
+                    .as_bytes()
+                    .starts_with(b".polaris-extract-")
+                {
                     found.push(entry.path());
                 }
             }

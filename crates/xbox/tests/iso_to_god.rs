@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
-use forja_xbox::{Detected, Kind, detect, iso_to_god};
+use polaris_xbox::{Detected, Kind, detect, iso_to_god};
 use sha1::{Digest, Sha1};
 
 const SECTOR: u64 = 0x800;
@@ -472,20 +472,20 @@ fn bad_files_do_not_stop_detection() {
     assert!(detect(&path("missing")).is_err());
 }
 
-/// Manual, read-only: `FORJA_DIR=<folder> cargo test -p forja-xbox -- --ignored --nocapture`
+/// Manual, read-only: `POLARIS_DIR=<folder> cargo test -p polaris-xbox -- --ignored --nocapture`
 #[test]
 #[ignore = "needs a real folder"]
 fn real_dir() {
-    let dir = std::env::var("FORJA_DIR").unwrap();
+    let dir = std::env::var("POLARIS_DIR").unwrap();
     println!("{:#?}", detect(Path::new(&dir)).unwrap());
 }
 
-/// Manual: `FORJA_XEX=<default.xex> cargo test -p forja-xbox -- --ignored --nocapture`
-/// With `FORJA_ISO2GOD=<original binary>` it also compares the output byte by byte.
+/// Manual: `POLARIS_XEX=<default.xex> cargo test -p polaris-xbox -- --ignored --nocapture`
+/// With `POLARIS_ISO2GOD=<original binary>` it also compares the output byte by byte.
 #[test]
 #[ignore = "needs a real XEX"]
 fn real_xex() {
-    let exe = fs::read(std::env::var("FORJA_XEX").unwrap()).unwrap();
+    let exe = fs::read(std::env::var("POLARIS_XEX").unwrap()).unwrap();
     let dir = Dir::new("real");
     let folder = dir.0.join("folder");
     fs::create_dir(&folder).unwrap();
@@ -502,7 +502,7 @@ fn real_xex() {
         println!("{name}: {}", header.strip_prefix(&ours).unwrap().display());
         println!("{:#?}", detect(&ours).unwrap());
 
-        let Ok(original) = std::env::var("FORJA_ISO2GOD") else {
+        let Ok(original) = std::env::var("POLARIS_ISO2GOD") else {
             println!("{name}: not compared with the original");
             continue;
         };

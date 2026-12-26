@@ -1,7 +1,7 @@
 use super::*;
 use crate::tests::{TempDir, remote};
 
-/// Synthetic header of a content package (type 2), as `forja_xbox::detect` reads it.
+/// Synthetic header of a content package (type 2), as `polaris_xbox::detect` reads it.
 fn package(name: &str) -> Vec<u8> {
     let mut data = vec![0; 0x1800];
     data[..4].copy_from_slice(b"LIVE");
@@ -184,7 +184,7 @@ fn reports_leftovers_without_deleting_them() {
     let file = downloaded(&mut queue, "a.txt");
     fs::write(&file, "x").unwrap();
     process(&queue);
-    let leftover = file.with_file_name(".forja-extract-0123");
+    let leftover = file.with_file_name(".polaris-extract-0123");
     fs::create_dir(&leftover).unwrap();
     let mut seen = Vec::new();
     queue

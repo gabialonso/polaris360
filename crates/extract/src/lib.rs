@@ -89,7 +89,7 @@ pub fn extract(archive: &Path, dest: &Path, password: Option<&str>) -> Result<()
     check_space(declared, free_space(parent)?)?;
 
     let tmp = parent.join(format!(
-        ".forja-extract-{:016x}",
+        ".polaris-extract-{:016x}",
         RandomState::new().hash_one(0)
     ));
     fs::create_dir(&tmp).with_context(|| format!("could not create {}", tmp.display()))?;
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn aborts_when_writing_too_much() {
-        let dir = std::env::temp_dir().join(format!("forja-bomb-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("polaris-bomb-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "echo 123456 > \"$0/a\"; exec sleep 30"])
@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn odd_tree() {
-        let base = std::env::temp_dir().join(format!("forja-tree-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("polaris-tree-{}", std::process::id()));
         let root = base.join("r");
         fs::create_dir_all(&root).unwrap();
         fs::write(base.join("secret"), "x").unwrap();

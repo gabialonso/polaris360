@@ -76,7 +76,7 @@ impl Aria2 {
 
     fn spawn(max_downloads: u32, port: u16) -> Result<Self> {
         let secret = random_hex()?;
-        let conf_dir = std::env::temp_dir().join(format!("forja-aria2-{}", random_hex()?));
+        let conf_dir = std::env::temp_dir().join(format!("polaris-aria2-{}", random_hex()?));
         DirBuilder::new().mode(0o700).create(&conf_dir)?;
         let _cleanup = RemoveDir(&conf_dir);
         let conf = conf_dir.join("aria2.conf");
@@ -114,7 +114,7 @@ impl Aria2 {
             .arg(&conf)
             // Error messages in English, whatever the user's language.
             .env("LC_ALL", "C.UTF-8")
-            // Its own group: the terminal's Ctrl+C does not reach it, Forja shuts it down.
+            // Its own group: the terminal's Ctrl+C does not reach it, Polaris shuts it down.
             .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -160,7 +160,7 @@ impl Aria2 {
     fn call(&self, method: &str, params: Vec<Value>) -> Result<Value> {
         let mut all = vec![json!(format!("token:{}", self.secret))];
         all.extend(params);
-        let body = json!({"jsonrpc": "2.0", "id": "forja", "method": method, "params": all});
+        let body = json!({"jsonrpc": "2.0", "id": "polaris", "method": method, "params": all});
         let text = self
             .agent
             .post(format!("http://127.0.0.1:{}/jsonrpc", self.port))

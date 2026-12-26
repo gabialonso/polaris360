@@ -19,7 +19,7 @@ fn part(fstype: &str, fsver: &str, mounts: Value) -> Value {
 
 fn ghost() -> Drive {
     Drive {
-        device: "/dev/forja-missing".into(),
+        device: "/dev/polaris-missing".into(),
         label: None,
         mount: Some("/".into()),
         fs: "FAT32".into(),
@@ -115,8 +115,8 @@ fn eject_command_lines() {
             .collect()
     };
     let mut drive = ghost();
-    let power_off = "udisksctl power-off --no-user-interaction -b /dev/forja-missing";
-    let unmount = "udisksctl unmount --no-user-interaction -b /dev/forja-missing";
+    let power_off = "udisksctl power-off --no-user-interaction -b /dev/polaris-missing";
+    let unmount = "udisksctl unmount --no-user-interaction -b /dev/polaris-missing";
     assert_eq!(lines(&drive), [unmount, power_off]);
     drive.mount = None;
     assert_eq!(lines(&drive), [power_off]);

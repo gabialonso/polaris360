@@ -279,11 +279,11 @@ fn live_api_rejects_invalid_key() {
     assert!(error.contains("Unknown or invalid FolderKey"), "{error}");
 }
 
-// Usage: FORJA_MEDIAFIRE_URL=<link> cargo test -p forja-resolvers live_resolves -- --ignored --nocapture
+// Usage: POLARIS_MEDIAFIRE_URL=<link> cargo test -p polaris-resolvers live_resolves -- --ignored --nocapture
 #[test]
 #[ignore = "uses the network and your own link"]
 fn live_resolves_link() {
-    let url = std::env::var("FORJA_MEDIAFIRE_URL").expect("FORJA_MEDIAFIRE_URL is not set");
+    let url = std::env::var("POLARIS_MEDIAFIRE_URL").expect("POLARIS_MEDIAFIRE_URL is not set");
     let files = crate::list(&url).unwrap();
     println!("{files:#?}");
     let file = crate::direct(&files[0].url).unwrap();

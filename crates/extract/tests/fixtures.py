@@ -111,7 +111,7 @@ def lying_zip(path):
 CASES = {
     "zip-dotdot": {"a.zip": zip_([("../outside.txt", b"x")])},
     "zip-backslash": {"a.zip": zip_([("..\\outside.txt", b"x")])},
-    "zip-abs": {"a.zip": zip_([("/tmp/forja-outside.txt", b"x")])},
+    "zip-abs": {"a.zip": zip_([("/tmp/polaris-outside.txt", b"x")])},
     "zip-link": {"a.zip": zip_([("l", b"../../outside", LINK)])},
     "zip-through": {"a.zip": zip_([("l", b"..", LINK), ("l/outside.txt", b"x")])},
     "zip-twice": {"a.zip": zip_([("l", b"../outside.txt", LINK), ("./l", b"x")])},
@@ -128,7 +128,7 @@ CASES = {
     "rar-garbage": {"a.rar": rar5()[:8] + b"garbage" * 9},
     "rar-lying": {"a.rar": rar5(file5("a.bin", DATA, size=10))},
     "rar-dotdot": {"a.rar": rar5(file5("../outside.txt", b"x"))},
-    "rar-abs": {"a.rar": rar5(file5("/tmp/forja-outside.txt", b"x"))},
+    "rar-abs": {"a.rar": rar5(file5("/tmp/polaris-outside.txt", b"x"))},
     "rar-link": {"a.rar": rar5(link5("l", 1, "../../outside"))},
     "rar-through": {"a.rar": rar5(link5("l", 1, ".."), file5("l/outside.txt", b"x"))},
     "rar-hard": {"a.rar": rar5(link5("l", 4, "../secret"))},

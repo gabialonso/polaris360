@@ -23,8 +23,8 @@ impl Dir {
         Self(dir)
     }
 
-    fn forja(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_forja"));
+    fn polaris(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_polaris"));
         command
             .args(args)
             .env("XDG_DATA_HOME", &self.0)
@@ -34,7 +34,7 @@ impl Dir {
     }
 
     fn downloads(&self) -> PathBuf {
-        self.0.join("forja360/downloads")
+        self.0.join("polaris360/downloads")
     }
 }
 
@@ -139,26 +139,26 @@ fn stops_with_ctrl_c_and_resumes() {
     let control = file.with_file_name("game.bin.aria2");
 
     let link = format!("{}/game.bin", url.replace("//", "//user:secret@"));
-    let child = dir.forja(&["add", &link]).spawn().unwrap();
+    let child = dir.polaris(&["add", &link]).spawn().unwrap();
     wait("some data", || {
         fs::metadata(&file).is_ok_and(|meta| meta.len() > 0)
     });
     let output = interrupt(child);
     assert_eq!(output.status.code(), Some(130), "{output:?}");
-    assert!(stdout(&output).contains("forja resume"), "{output:?}");
+    assert!(stdout(&output).contains("polaris resume"), "{output:?}");
     assert!(!stdout(&output).contains("secret"), "{output:?}");
     assert!(control.exists(), "it was not stopped halfway");
-    let queue = stdout(&dir.forja(&["queue"]).output().unwrap());
+    let queue = stdout(&dir.polaris(&["queue"]).output().unwrap());
     assert!(queue.starts_with("pending"), "{queue}");
 
     delay.store(0, Ordering::Relaxed);
-    let output = dir.forja(&["resume"]).output().unwrap();
+    let output = dir.polaris(&["resume"]).output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(fs::read(&file).unwrap() == body);
     assert!(!control.exists());
 }
 
-/// `forja_xbox::detect` recognizes it as a content package.
+/// `polaris_xbox::detect` recognizes it as a content package.
 fn package() -> Vec<u8> {
     let mut data = vec![0; 0x1800];
     data[..4].copy_from_slice(b"LIVE");
@@ -198,7 +198,7 @@ fn stops_while_extracting_and_resumes() {
     fs::set_permissions(bin.join("7zz"), fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let child = dir
-        .forja(&["add", &format!("{url}/map.zip")])
+        .polaris(&["add", &format!("{url}/map.zip")])
         .env("PATH", path)
         .spawn()
         .unwrap();
@@ -218,21 +218,23 @@ fn stops_while_extracting_and_resumes() {
         .collect();
     assert_eq!(left, ["map.zip"]);
 
-    let output = dir.forja(&["resume"]).output().unwrap();
+    let output = dir.polaris(&["resume"]).output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let queue = stdout(&dir.forja(&["queue"]).output().unwrap());
+    let queue = stdout(&dir.polaris(&["queue"]).output().unwrap());
     let game = "Map  STFS, content type 00000002  TitleID FFED0001  MediaID 1234ABCD";
     assert!(queue.contains("map: detect, done"), "{queue}");
     assert!(queue.contains(game), "{queue}");
     let extracted = group.join("extracted");
-    let output = dir.forja(&["detect", extracted.to_str().unwrap()]).output();
+    let output = dir
+        .polaris(&["detect", extracted.to_str().unwrap()])
+        .output();
     assert!(stdout(&output.unwrap()).contains(game));
 }
 
 #[test]
 fn a_closed_pipe_does_not_panic() {
     let dir = Dir::new("pipe");
-    let mut child = dir.forja(&["queue"]).spawn().unwrap();
+    let mut child = dir.polaris(&["queue"]).spawn().unwrap();
     drop(child.stdout.take());
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");

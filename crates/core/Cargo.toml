@@ -1,5 +1,5 @@
 [package]
-name = "forja-core"
+name = "polaris-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,8 +7,8 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-forja-download = { path = "../download" }
-forja-extract = { path = "../extract" }
-forja-resolvers = { path = "../resolvers" }
-forja-xbox = { path = "../xbox" }
+polaris-download = { path = "../download" }
+polaris-extract = { path = "../extract" }
+polaris-resolvers = { path = "../resolvers" }
+polaris-xbox = { path = "../xbox" }
 rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }

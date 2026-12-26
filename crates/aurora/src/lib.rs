@@ -68,7 +68,7 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> Self {
             let dir =
-                std::env::temp_dir().join(format!("forja-aurora-{}-{name}", std::process::id()));
+                std::env::temp_dir().join(format!("polaris-aurora-{}-{name}", std::process::id()));
             fs::create_dir(&dir).unwrap();
             Self(dir)
         }

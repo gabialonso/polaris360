@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use forja_extract::{ExtractError, extract, is_archive};
+use polaris_extract::{ExtractError, extract, is_archive};
 
 /// Test folder that deletes itself.
 struct Dir(PathBuf);
@@ -66,7 +66,7 @@ impl Dir {
         let before = list();
         let error = self.extract(name, password).unwrap_err();
         assert_eq!(list(), before);
-        assert!(!Path::new("/tmp/forja-outside.txt").exists());
+        assert!(!Path::new("/tmp/polaris-outside.txt").exists());
         error
     }
 

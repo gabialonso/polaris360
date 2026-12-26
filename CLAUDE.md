@@ -1,4 +1,4 @@
-# Forja360
+# Polaris360
 
 Rust desktop app: links → download → extract → convert → Aurora cover → USB.
 

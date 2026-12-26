@@ -1,6 +1,6 @@
-# Forja360
+# Polaris360
 
-Forja360 prepares your own Xbox 360 games for a modded console running the Aurora dashboard. The goal: paste links, and it downloads and extracts them, identifies each game, converts ISO images to Games on Demand (GOD), builds the Aurora cover and copies everything to a USB drive.
+Polaris360 prepares your own Xbox 360 games for a modded console running the Aurora dashboard. The goal: paste links, and it downloads and extracts them, identifies each game, converts ISO images to Games on Demand (GOD), builds the Aurora cover and copies everything to a USB drive.
 
 **Early development.** There is only a command line for now, and nothing it produces has been confirmed on a real console yet. Linux comes first; Windows and macOS are planned.
 
@@ -16,7 +16,7 @@ Forja360 prepares your own Xbox 360 games for a modded console running the Auror
 | Verified USB copy (FAT32) | Library only; not yet tested on a real drive |
 | Graphical interface | Designed, not built yet |
 
-Forja360 does not search for games, host them, or bypass captchas, waiting times or paid accounts. Use it with games you own.
+Polaris360 does not search for games, host them, or bypass captchas, waiting times or paid accounts. Use it with games you own.
 
 ## Design
 
@@ -37,11 +37,11 @@ You need Rust 1.99 or later, `aria2c`, 7-Zip (`7zz` or `7z`) and `unar`.
 sudo dnf install rust cargo aria2 7zip unar
 
 cargo build --release
-./target/release/forja doctor   # checks the external tools
-./target/release/forja          # lists the commands
-./target/release/forja add <links>   # downloads, extracts and identifies; Ctrl+C stops
-./target/release/forja resume        # continues where it stopped
-./target/release/forja queue         # shows every download and the games found
+./target/release/polaris doctor   # checks the external tools
+./target/release/polaris          # lists the commands
+./target/release/polaris add <links>   # downloads, extracts and identifies; Ctrl+C stops
+./target/release/polaris resume        # continues where it stopped
+./target/release/polaris queue         # shows every download and the games found
 ```
 
 ## Safety

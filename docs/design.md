@@ -1,4 +1,4 @@
-# Forja360 design
+# Polaris360 design
 
 One world: a bright white studio, lime light rising from a wall of slats, a glossy floor, and the 3D game case as the hero.
 Reference screens are in [`mockups/final-en`](mockups/final-en). All measures are for a 1920x1080 canvas; scale them together.

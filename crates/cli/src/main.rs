@@ -7,23 +7,23 @@ use std::{
 };
 
 use anyhow::{Context, bail, ensure};
-use forja_core::{Event, ExtractError, Game, Group, Queue, Summary};
+use polaris_core::{Event, ExtractError, Game, Group, Queue, Summary};
 
 const USAGE: &str = "\
 Usage:
-  forja add [--dir <folder>] <links...>   add to the queue and download
-  forja resume                            resume what is pending
-  forja retry                             try again what failed
-  forja queue                             list the queue and the games found
-  forja password <group>                  extract a group that needs a password
-  forja extract <archive> <new_folder>    extract a ZIP, 7z or RAR
-  forja detect <folder>                   list the games in a folder
-  forja doctor                            check the tools Forja needs
-  forja cover <image> <TitleID: 8 hex digits> <output_folder>
-  forja god <iso> <output_folder>
-  forja resolve <MediaFire url>";
+  polaris add [--dir <folder>] <links...>   add to the queue and download
+  polaris resume                            resume what is pending
+  polaris retry                             try again what failed
+  polaris queue                             list the queue and the games found
+  polaris password <group>                  extract a group that needs a password
+  polaris extract <archive> <new_folder>    extract a ZIP, 7z or RAR
+  polaris detect <folder>                   list the games in a folder
+  polaris doctor                            check the tools Polaris needs
+  polaris cover <image> <TitleID: 8 hex digits> <output_folder>
+  polaris god <iso> <output_folder>
+  polaris resolve <MediaFire url>";
 
-/// Writes to the terminal ignoring errors: with `forja queue | head`, println! would panic.
+/// Writes to the terminal ignoring errors: with `polaris queue | head`, println! would panic.
 macro_rules! say {
     ($($arg:tt)*) => {{
         let _ = writeln!(io::stdout(), $($arg)*);
@@ -99,7 +99,7 @@ fn doctor() -> anyhow::Result<()> {
             } else {
                 "does not support RAR"
             };
-            say!("         {name} {rar}; Forja extracts RAR files with unar");
+            say!("         {name} {rar}; Polaris extracts RAR files with unar");
         }
     }
     if !missing.is_empty() {
@@ -110,7 +110,7 @@ fn doctor() -> anyhow::Result<()> {
 
 fn cover(image: &Path, title_id: u32, out_dir: &Path) -> anyhow::Result<()> {
     let bytes = fs::read(image).with_context(|| format!("could not read {}", image.display()))?;
-    let files = forja_aurora::make_cover(&bytes, title_id, out_dir)?;
+    let files = polaris_aurora::make_cover(&bytes, title_id, out_dir)?;
     say!(
         "Asset: {}\nPNG:   {}",
         files.asset.display(),
@@ -120,7 +120,7 @@ fn cover(image: &Path, title_id: u32, out_dir: &Path) -> anyhow::Result<()> {
 }
 
 fn god(iso: &Path, out_dir: &Path) -> anyhow::Result<()> {
-    say!("GOD: {}", forja_xbox::iso_to_god(iso, out_dir)?.display());
+    say!("GOD: {}", polaris_xbox::iso_to_god(iso, out_dir)?.display());
     Ok(())
 }
 
@@ -155,7 +155,7 @@ fn clean(s: &str) -> String {
 }
 
 fn resolve(url: &str) -> anyhow::Result<()> {
-    for file in forja_resolvers::resolve_mediafire(url)? {
+    for file in polaris_resolvers::resolve_mediafire(url)? {
         let size = file
             .size
             .map_or("unknown".into(), |bytes| format!("{bytes} bytes"));
@@ -173,7 +173,7 @@ static STOP: AtomicBool = AtomicBool::new(false);
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 
 fn open_queue() -> anyhow::Result<Queue> {
-    Queue::open(&forja_core::data_dir()?)
+    Queue::open(&polaris_core::data_dir()?)
 }
 
 fn catch_ctrl_c() -> anyhow::Result<()> {
@@ -183,7 +183,7 @@ fn catch_ctrl_c() -> anyhow::Result<()> {
             let _ = echo(true);
             std::process::exit(130);
         }
-        // Second time: leave now. aria2c exits on its own when it sees that Forja is gone.
+        // Second time: leave now. aria2c exits on its own when it sees that Polaris is gone.
         if STOP.swap(true, Ordering::Relaxed) {
             std::process::exit(130);
         }
@@ -229,7 +229,7 @@ fn add(links: &[&str], dir: Option<&Path>) -> anyhow::Result<ExitCode> {
             say!("Not added: {}", clean(link));
             continue;
         }
-        let added = forja_resolvers::list(link)
+        let added = polaris_resolvers::list(link)
             .and_then(|files| Ok((queue.add(&files, dir)?, files.len())));
         match added {
             Ok((added, total)) => say!(
@@ -308,14 +308,14 @@ fn finish(summary: &Summary, failed_links: usize) -> ExitCode {
         summary.locked
     );
     if summary.interrupted {
-        say!("Stopped. To resume: forja resume");
+        say!("Stopped. To resume: polaris resume");
         return ExitCode::from(130);
     }
     if summary.offline {
-        say!("No connection: the rest is still pending. To resume: forja resume");
+        say!("No connection: the rest is still pending. To resume: polaris resume");
     }
     if summary.failed + summary.groups_failed > 0 {
-        say!("To try again: forja retry");
+        say!("To try again: polaris retry");
     }
     if failed > 0 || summary.locked > 0 || summary.offline {
         ExitCode::FAILURE
@@ -330,7 +330,7 @@ fn show_group(group: &Group) {
     match group.state.as_str() {
         "working" => say!("Extracting: {name}"),
         "error" => say!("Error: {name}: {message}"),
-        "password needed" => say!("{name}: {message}. To type it: forja password {name:?}"),
+        "password needed" => say!("{name}: {message}. To type it: polaris password {name:?}"),
         "done" if group.games.is_empty() => say!("{name}: {message}"),
         "done" => {
             say!("Ready: {name}");
@@ -366,9 +366,9 @@ fn password(name: &str) -> anyhow::Result<ExitCode> {
 
 fn extract(archive: &Path, dest: &Path) -> anyhow::Result<ExitCode> {
     catch_ctrl_c()?;
-    let result = match forja_core::extract(archive, dest, None, &STOP) {
+    let result = match polaris_core::extract(archive, dest, None, &STOP) {
         Err(ExtractError::NeedsPassword) if !STOP.load(Ordering::Relaxed) => {
-            forja_core::extract(archive, dest, Some(&ask_password()?), &STOP)
+            polaris_core::extract(archive, dest, Some(&ask_password()?), &STOP)
         }
         result => result,
     };
@@ -381,7 +381,7 @@ fn extract(archive: &Path, dest: &Path) -> anyhow::Result<ExitCode> {
 }
 
 fn detect(dir: &Path) -> anyhow::Result<()> {
-    let games = forja_core::detect(dir)?;
+    let games = polaris_core::detect(dir)?;
     if games.is_empty() {
         say!("No game recognized in {}", clean(&dir.to_string_lossy()));
     }

@@ -449,89 +449,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
-name = "forja-aurora"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "aurora-asset",
- "aurora-image",
- "image",
-]
-
-[[package]]
-name = "forja-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "ctrlc",
- "env_logger",
- "forja-aurora",
- "forja-core",
- "forja-resolvers",
- "forja-xbox",
- "log",
-]
-
-[[package]]
-name = "forja-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "forja-download",
- "forja-extract",
- "forja-resolvers",
- "forja-xbox",
- "rusqlite",
-]
-
-[[package]]
-name = "forja-download"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "ureq",
-]
-
-[[package]]
-name = "forja-extract"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
-]
-
-[[package]]
-name = "forja-resolvers"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "percent-encoding",
- "serde_json",
- "ureq",
- "url",
-]
-
-[[package]]
-name = "forja-usb"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "nix",
- "serde_json",
- "sha1",
-]
-
-[[package]]
-name = "forja-xbox"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "iso2god",
- "sha1",
-]
-
-[[package]]
 name = "form_urlencoded"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -972,6 +889,89 @@ dependencies = [
  "fdeflate",
  "flate2",
  "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "polaris-aurora"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aurora-asset",
+ "aurora-image",
+ "image",
+]
+
+[[package]]
+name = "polaris-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ctrlc",
+ "env_logger",
+ "log",
+ "polaris-aurora",
+ "polaris-core",
+ "polaris-resolvers",
+ "polaris-xbox",
+]
+
+[[package]]
+name = "polaris-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "polaris-download",
+ "polaris-extract",
+ "polaris-resolvers",
+ "polaris-xbox",
+ "rusqlite",
+]
+
+[[package]]
+name = "polaris-download"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "polaris-extract"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+]
+
+[[package]]
+name = "polaris-resolvers"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "percent-encoding",
+ "serde_json",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "polaris-usb"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nix",
+ "serde_json",
+ "sha1",
+]
+
+[[package]]
+name = "polaris-xbox"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "iso2god",
+ "sha1",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 [package]
-name = "forja-cli"
+name = "polaris-cli"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,12 +9,12 @@ license.workspace = true
 anyhow.workspace = true
 ctrlc = { version = "3.5.4", features = ["termination"] }
 env_logger = { version = "0.11.13", default-features = false }
-forja-aurora = { path = "../aurora" }
-forja-core = { path = "../core" }
-forja-resolvers = { path = "../resolvers" }
-forja-xbox = { path = "../xbox" }
+polaris-aurora = { path = "../aurora" }
+polaris-core = { path = "../core" }
+polaris-resolvers = { path = "../resolvers" }
+polaris-xbox = { path = "../xbox" }
 log = "0.4.35"
 
 [[bin]]
-name = "forja"
+name = "polaris"
 path = "src/main.rs"

@@ -12,7 +12,7 @@ impl TempDir {
     pub(crate) fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = env::temp_dir().join(format!("forja-core-{}-{n}", std::process::id()));
+        let dir = env::temp_dir().join(format!("polaris-core-{}-{n}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
@@ -249,7 +249,7 @@ fn every_group_has_its_folder() {
     let tmp = TempDir::new();
     let mut queue = tmp.queue();
     let dir = tmp.0.join("here");
-    // A folder of the user's, not created by Forja.
+    // A folder of the user's, not created by Polaris.
     fs::create_dir_all(dir.join("theirs.iso")).unwrap();
     for (link, name) in [
         ("a1", "G.part1.rar"),
@@ -302,7 +302,7 @@ fn one_failure_does_not_stop_the_others() {
     // The wrong file is not deleted: the message says where it is and what to do.
     let message = files[6].message.as_ref().unwrap();
     assert!(message.contains(files[6].path().to_str().unwrap()));
-    assert!(message.contains("forja retry"));
+    assert!(message.contains("polaris retry"));
     assert_eq!(fs::read(files[6].path()).unwrap(), b"<html>");
     assert_eq!(fake.times_resolved("page"), 1);
     assert_eq!(fs::read(files[2].path()).unwrap(), b"good");
@@ -345,14 +345,14 @@ fn resumes_after_an_interruption() {
 }
 
 #[test]
-fn only_one_forja_downloads_at_a_time() {
+fn only_one_polaris_downloads_at_a_time() {
     let tmp = TempDir::new();
     let mut queue = tmp.queue();
     queue.add(&[remote("a", "a")], None).unwrap();
     let lock = fs::File::create(tmp.0.join("queue.lock")).unwrap();
     lock.lock().unwrap();
     let error = queue.download(&AtomicBool::new(false), |_| {}).unwrap_err();
-    assert!(error.to_string().contains("another Forja"));
+    assert!(error.to_string().contains("another Polaris"));
     assert_eq!(states(&queue), ["pending"]);
 }
 
@@ -470,7 +470,7 @@ fn tolerates_some_status_failures_while_aria2_lives() {
             .unwrap_err()
             .to_string();
         assert!(error.contains("not responding"), "{error}");
-        assert!(error.contains("To resume: forja resume"), "{error}");
+        assert!(error.contains("To resume: polaris resume"), "{error}");
         queue.recover().unwrap();
         assert!(!states(&queue).contains(&"error".into()));
     }

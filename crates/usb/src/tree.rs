@@ -164,7 +164,7 @@ fn check_with(items: &[Item], root: &Path, free: u64, cluster: u64) -> Result<Ve
 fn part(item: &Item) -> PathBuf {
     let id = Sha1::digest(format!("{:?} {}", item.to, item.size));
     let id = u64::from_be_bytes(*id.first_chunk().expect("SHA-1 is 20 bytes"));
-    item.to.with_file_name(format!(".forja-{id:016x}.part"))
+    item.to.with_file_name(format!(".polaris-{id:016x}.part"))
 }
 
 struct Meter<'a> {
