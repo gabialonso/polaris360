@@ -11,13 +11,7 @@ use slint::{
     CloseRequestResponse, ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode,
     VecModel,
 };
-use std::{
-    cell::{Cell, RefCell},
-    collections::{BTreeSet, HashMap},
-    path::PathBuf,
-    rc::Rc,
-    time::Duration,
-};
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc, time::Duration};
 use table::{Game, Table};
 
 slint::include_modules!();
@@ -86,6 +80,8 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     on!(on_context, |t, row| t.click(row as usize, false, false));
     on!(on_move, |t, delta, shift| t.step(delta as isize, shift));
     on!(on_tick_all, |t| t.tick_all());
+    on!(on_ask_remove, |t, menu| t.ask_remove(menu));
+    on!(on_cancel_remove, |t| t.removing.clear());
 
     app.on_is_text(|data| data.has_plain_text());
     app.on_dropped_text(|data| data.plain_text().unwrap_or_default());
@@ -149,10 +145,7 @@ fn connect(
                 Action::Retry => engine.retry()?,
                 Action::Remove | Action::DeleteFiles => {
                     let delete = action == Action::DeleteFiles;
-                    let table = &screen.table;
-                    let ticked = table.rows.iter().filter(|g| table.ticked.contains(g));
-                    let dirs: BTreeSet<_> = ticked.map(|&g| table.games[g].dir.clone()).collect();
-                    for dir in &dirs {
+                    for dir in &std::mem::take(&mut screen.table.removing) {
                         engine.remove(dir, delete)?;
                     }
                     if !delete {
@@ -232,14 +225,15 @@ fn connect(
     });
 
     let weak = app.as_weak();
-    let warned = Cell::new(false);
     app.window().on_close_requested(move || {
         // The timer lives as long as the window.
         let _ = &timer;
         let mut engine = engine.borrow_mut();
-        if engine.copying() && !warned.replace(true) {
-            let app = weak.unwrap();
-            app.set_notice("Se está copiando al USB. Cerrá otra vez para cortar la copia".into());
+        let app = weak.unwrap();
+        let warning = "Se está copiando al USB. Cerrá otra vez para cortar la copia";
+        // Only the second close with the warning still in sight stops the copy.
+        if engine.copying() && app.get_notice() != warning {
+            app.set_notice(warning.into());
             app.set_notice_bad(true);
             return CloseRequestResponse::KeepWindowShown;
         }
@@ -301,6 +295,9 @@ impl Screen {
         app.set_current_row(table.current_row().map_or(-1, |row| row as i32));
         app.set_ticked_here(table.ticked_here() as i32);
         app.set_page_total(table.count(table.page, Filter::All) as i32);
+        let names: Vec<_> = table.to_remove().map(|g| &*g.name).collect();
+        app.set_remove_count(names.len() as i32);
+        app.set_remove_names(names.join("\n").into());
         app.set_copy_count(table.to_copy().count() as i32);
         app.set_copy_size(table.to_copy().map(|g| g.size).sum());
         app.set_queue_count(table.count(Page::Queue, Filter::All) as i32);

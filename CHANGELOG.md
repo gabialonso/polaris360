@@ -7,6 +7,14 @@
 
 ### Changed
 - Opening Polaris360 again calls the window that is already open.
+- The question before removing names every game that goes away. Esc cancels it.
+
+### Fixed
+- Remove in the menu of a row acted on the ticked games. It now removes that row, or all the ticked ones if it is ticked.
+- Errors and the warning before closing during a copy were hidden in Settings and Guide.
+- The warning before closing during a copy only appeared once. A later copy was cut without asking.
+- A page that offers more than five links shows them all.
+- The guide scrolls and the list sorts from the keyboard. Screen readers no longer announce every change of speed.
 
 ## [0.3.0] — 2026-12-26
 

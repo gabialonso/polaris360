@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 
 export component Label inherits Text {
@@ -61,6 +62,45 @@ export component Pressable inherits FocusScope {
         border-color: Theme.accent;
         opacity: root.has-focus ? 1 : 0;
         animate opacity { duration: Theme.focus; easing: ease-out; }
+    }
+}
+
+// Slint's ScrollView only answers to the mouse.
+export component Scroller inherits FocusScope {
+    function scroll(y: length) {
+        view.content-y = min(0px, max(y, view.visible-height - view.content-height));
+    }
+    key-pressed(event) => {
+        if (event.text == Key.UpArrow) {
+            scroll(view.content-y + 56px);
+        } else if (event.text == Key.DownArrow) {
+            scroll(view.content-y - 56px);
+        } else if (event.text == Key.PageUp) {
+            scroll(view.content-y + view.visible-height * 0.9);
+        } else if (event.text == Key.PageDown) {
+            scroll(view.content-y - view.visible-height * 0.9);
+        } else if (event.text == Key.Home) {
+            scroll(0px);
+        } else if (event.text == Key.End) {
+            scroll(-view.content-height);
+        } else {
+            return reject;
+        }
+        accept
+    }
+    view := ScrollView {
+        horizontal-scrollbar-policy: always-off;
+        @children
+    }
+    Rectangle {
+        x: -6px;
+        y: -6px;
+        width: parent.width + 12px;
+        height: parent.height + 12px;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: Theme.accent.with-alpha(0.5);
+        visible: root.has-focus;
     }
 }
 

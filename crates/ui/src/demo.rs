@@ -23,6 +23,7 @@ macro_rules! art {
 pub fn games(extra: usize) -> Vec<Game> {
     let queued = |name: &str, size, format, step, progress, status: &str| Game {
         name: name.into(),
+        dir: name.into(),
         size,
         format,
         step,
@@ -34,6 +35,7 @@ pub fn games(extra: usize) -> Vec<Game> {
     };
     let owned = |name: &str, id: &str, size, format| Game {
         name: name.into(),
+        dir: name.into(),
         title_id: id.into(),
         size,
         format,

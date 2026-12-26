@@ -51,6 +51,8 @@ pub struct Table {
     pub games: Vec<Game>,
     pub rows: Vec<usize>,
     pub ticked: BTreeSet<usize>,
+    /// Downloads that the user is about to remove.
+    pub removing: BTreeSet<PathBuf>,
     pub page: Page,
     search: String,
     views: [View; 6],
@@ -77,6 +79,7 @@ impl Table {
     pub fn open(&mut self, page: Page) {
         let current = self.current();
         self.page = page;
+        self.removing.clear();
         if current.is_some_and(|g| self.games[g].on_page(page)) {
             self.view().current = current;
         }
@@ -97,6 +100,9 @@ impl Table {
             view.current = view.current.and_then(moved);
             view.anchor = view.anchor.and_then(moved);
         }
+        let games = &self.games;
+        self.removing
+            .retain(|dir| games.iter().any(|g| g.dir == *dir));
         self.refresh();
     }
 
@@ -208,6 +214,22 @@ impl Table {
         }
     }
 
+    /// Asks about the ticked games or, from the menu of a row that is not ticked, about that one.
+    pub fn ask_remove(&mut self, menu: bool) {
+        let ticked = |g: &&usize| self.ticked.contains(g);
+        let one = self.current().filter(|g| menu && !self.ticked.contains(g));
+        let games: Vec<_> = match one {
+            Some(game) => vec![game],
+            None => self.rows.iter().filter(ticked).copied().collect(),
+        };
+        self.removing = games.iter().map(|&g| self.games[g].dir.clone()).collect();
+    }
+
+    /// Every game that goes away: a download can hold more than one.
+    pub fn to_remove(&self) -> impl Iterator<Item = &Game> {
+        self.games.iter().filter(|g| self.removing.contains(&g.dir))
+    }
+
     pub fn step(&mut self, delta: isize, shift: bool) {
         let last = self.rows.len().saturating_sub(1);
         let row = self
@@ -259,6 +281,7 @@ mod tests {
     fn game(name: &str, size: f32, state: State) -> Game {
         Game {
             name: name.into(),
+            dir: name.into(),
             title_id: format!("FFED{size}"),
             size,
             state,
@@ -370,12 +393,39 @@ mod tests {
     }
 
     #[test]
+    fn removing_reaches_the_row_of_the_menu_and_names_every_game() {
+        let names = |t: &Table| t.to_remove().map(|g| g.name.clone()).collect::<Vec<_>>();
+        let mut t = table();
+        t.click(0, true, false);
+        t.click(3, true, false);
+        t.click(2, false, false);
+        t.ask_remove(true);
+        assert_eq!(names(&t), ["charlie"]);
+        t.ask_remove(false);
+        assert_eq!(names(&t), ["delta", "Bravo"]);
+        t.click(0, false, false);
+        t.ask_remove(true);
+        assert_eq!(names(&t), ["delta", "Bravo"]);
+
+        // Two games in one download go away together, and the question follows the list.
+        let mut games = t.games.clone();
+        games[1].dir = "delta".into();
+        games.remove(3);
+        t.set_games(games);
+        assert_eq!(names(&t), ["delta", "Alpha"]);
+        t.open(Page::Library);
+        assert!(names(&t).is_empty());
+    }
+
+    #[test]
     fn an_empty_list_ignores_every_input() {
         let mut t = Table::new(vec![]);
         t.step(1, true);
         t.click(0, true, false);
         t.tick(0);
         t.tick_all();
+        t.ask_remove(true);
+        assert!(t.removing.is_empty());
         assert_eq!((t.current(), t.ticked.len()), (None, 0));
     }
 }

@@ -1,6 +1,5 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Label, Icon, Panel } from "widgets.slint";
+import { Label, Icon, Panel, Scroller } from "widgets.slint";
 import { Mark, MarkIcon, Tone } from "table.slint";
 
 struct Step { icon: image, title: string, text: string }
@@ -53,7 +52,8 @@ export component Steps inherits HorizontalLayout {
     }
 }
 
-export component Guide inherits ScrollView {
+export component Guide inherits Scroller {
+    init => { self.focus(); }
     property <[State]> states: [
         { mark: Mark.download, tone: Tone.plain, text: "Descargando" },
         { mark: Mark.extract, tone: Tone.plain, text: "Extrayendo" },
@@ -73,7 +73,6 @@ export component Guide inherits ScrollView {
         { question: "Me quedo sin espacio en la computadora", answer: "Cuando un juego ya esté en el USB, marcalo, tocá Quitar y elegí Borrar los archivos." },
         { question: "¿Cómo pongo la carátula?", answer: "En Carátulas, elegí el juego y una imagen. Al copiar el juego, la carátula queda en la carpeta Caratulas del USB para instalarla en Aurora." },
     ];
-    horizontal-scrollbar-policy: always-off;
     VerticalLayout {
         padding-right: 14px;
         spacing: 16px;
