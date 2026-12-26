@@ -306,6 +306,15 @@ pub struct Queue {
     passwords: Arc<Mutex<HashMap<PathBuf, String>>>,
 }
 
+struct Lock(fs::File);
+
+impl Drop for Lock {
+    /// Closing is not enough: a program being started may still hold a copy of the file.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 impl Queue {
     pub fn open(data_dir: &Path) -> Result<Self> {
         fs::create_dir_all(data_dir)
@@ -483,11 +492,11 @@ impl Queue {
         Ok(())
     }
 
-    /// Two processes working on the same files would break them. Released when closed.
-    fn lock(&self) -> Result<fs::File> {
+    /// Two processes working on the same files would break them.
+    fn lock(&self) -> Result<Lock> {
         let lock = fs::File::create(self.data_dir.join("queue.lock"))?;
         match lock.try_lock() {
-            Ok(()) => Ok(lock),
+            Ok(()) => Ok(Lock(lock)),
             Err(fs::TryLockError::WouldBlock) => {
                 bail!("another Polaris is already running; what is pending stays in the queue")
             }

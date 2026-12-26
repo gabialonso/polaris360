@@ -356,6 +356,17 @@ fn only_one_polaris_downloads_at_a_time() {
     assert_eq!(states(&queue), ["pending"]);
 }
 
+/// A program started at that moment holds a copy of the lock until it runs.
+#[test]
+fn the_lock_ends_even_if_another_program_inherited_it() {
+    let tmp = TempDir::new();
+    let queue = tmp.queue();
+    let lock = queue.lock().unwrap();
+    let _inherited = lock.0.try_clone().unwrap();
+    drop(lock);
+    queue.lock().unwrap();
+}
+
 #[test]
 fn pasted_link_is_updated_without_duplicating() {
     let tmp = TempDir::new();
