@@ -40,6 +40,16 @@ sudo dnf install ./polaris360-*.rpm
 
 It brings everything it needs and appears in the application menu. The **Guía** page (F1) explains the whole process.
 
+## Links from a web page
+
+A page can offer a file with `polaris360:` followed by its full address:
+
+```html
+<a href="polaris360:https://example.org/my-homebrew.7z">Open in Polaris360</a>
+```
+
+Polaris360 shows the site and the address, and downloads nothing until you accept. It comes with no sources and does not recommend any.
+
 ## Build
 
 You need Rust 1.99 or later, `aria2c`, 7-Zip (`7zz` or `7z`) and `unar`.

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- `polaris360:https://…` links, so that a web page can offer a file. Nothing is contacted until you accept.
+
+### Changed
+- Opening Polaris360 again calls the window that is already open.
+
 ## [0.3.0] — 2026-12-26
 
 ### Fixed

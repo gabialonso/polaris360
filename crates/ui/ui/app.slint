@@ -14,6 +14,9 @@ export enum Action { pause, retry, remove, delete-files, open-game, change-image
 
 export struct FilterChip { filter: Filter, label: string }
 
+// A link that a web page sent, waiting for an answer.
+export struct Offer { site: string, link: string }
+
 export struct Drive {
     name: string,
     capacity: float,
@@ -118,6 +121,12 @@ export component App inherits Window {
     callback tick-all;
     callback action(action: Action);
     callback add-links(text: string);
+    in-out property <[Offer]> offers;
+    callback accept-offers;
+    public function show-offers(new: [Offer]) {
+        go(Page.queue);
+        offers = new;
+    }
     callback unlock(password: string);
     callback pick-drive(index: int);
     pure callback is-text(data: data-transfer) -> bool;
@@ -328,6 +337,31 @@ export component App inherits Window {
                         VerticalLayout { alignment: center; Icon { source: root.notice-bad ? Icons.alert : Icons.ready; tint: root.notice-bad ? Theme.error : Theme.accent; } }
                         Text { text: root.notice; color: root.notice-bad ? Theme.error : Theme.accent; font-size: Theme.body; font-weight: 600; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; accessible-live-region: polite; }
                         VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Entendido"; clicked => { root.notice = ""; } } }
+                    }
+                }
+
+                if root.page == Page.queue && root.offers.length > 0: Panel {
+                    border-color: Theme.accent;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout { alignment: center; Icon { source: Icons.download; tint: Theme.accent; } }
+                            Label { text: root.offers.length == 1 ? "Una página quiere descargar este archivo" : "Una página quiere descargar estos " + root.offers.length + " archivos"; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; }
+                        }
+                        // shortcut: shows five, add scrolling if pages start sending long lists.
+                        for i in min(root.offers.length, 5): VerticalLayout {
+                            Label { text: root.offers[i].site; font-weight: 600; }
+                            Label { text: root.offers[i].link; font-size: Theme.small; color: Theme.text-2; }
+                        }
+                        if root.offers.length > 5: Label { text: "y " + (root.offers.length - 5) + " más"; color: Theme.text-2; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Button { label: "Descargar"; primary: true; icon: Icons.download; clicked => { root.accept-offers(); root.offers = []; } }
+                            Button { label: "Ignorar"; clicked => { root.offers = []; } }
+                        }
                     }
                 }
 

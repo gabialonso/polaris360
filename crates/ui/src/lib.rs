@@ -1,10 +1,12 @@
 mod demo;
 mod engine;
 mod games;
+mod link;
 mod portal;
 mod table;
 
 use engine::Engine;
+pub use link::{SCHEME, start};
 use slint::{
     CloseRequestResponse, ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode,
     VecModel,
@@ -201,6 +203,12 @@ fn connect(
     });
     let go = run.clone();
     app.on_add_links(move |text| go(&|engine, _, _| engine.add_links(&text)));
+    let (go, weak) = (run.clone(), app.as_weak());
+    app.on_accept_offers(move || {
+        let offers = weak.unwrap().get_offers();
+        let links: Vec<_> = offers.iter().map(|offer| offer.link).collect();
+        go(&|engine, _, _| engine.add_links(&links.join(" ")));
+    });
     let go = run.clone();
     app.on_unlock(move |password| {
         go(&|engine, screen, _| {

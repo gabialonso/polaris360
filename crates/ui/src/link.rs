@@ -1,0 +1,113 @@
+//! Links of the form `polaris360:https://…`, which any page can offer. Nothing is looked up or
+//! downloaded until the user accepts.
+
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use anyhow::Result;
+use slint::{ComponentHandle, Model};
+
+use crate::{App, Offer, model};
+
+pub const SCHEME: &str = "polaris360:";
+const NAME: &str = "io.github.gabialonso.polaris360";
+const PATH: &str = "/io/github/gabialonso/polaris360";
+
+struct Inbox(Sender<String>);
+
+#[zbus::interface(name = "io.github.gabialonso.polaris360")]
+impl Inbox {
+    fn open(&self, link: String) {
+        let _ = self.0.send(link);
+    }
+}
+
+/// Opens the window, or hands the link to the one already open. An empty link only calls for it.
+pub fn start(link: &str) -> Result<()> {
+    let (sender, links) = channel();
+    let _ = sender.send(link.to_owned());
+    let claim = zbus::blocking::connection::Builder::session()
+        .and_then(|bus| bus.serve_at(PATH, Inbox(sender)))
+        .and_then(|bus| bus.name(NAME))
+        // By default a new process would take the name away from the open window.
+        .and_then(|bus| {
+            bus.allow_name_replacements(false)
+                .replace_existing_names(false)
+                .build()
+        });
+    if matches!(claim, Err(zbus::Error::NameTaken)) {
+        let bus = zbus::blocking::Connection::session()?;
+        bus.call_method(Some(NAME), PATH, Some(NAME), "Open", &link)?;
+        return Ok(());
+    }
+    // Without a session bus the window still works, on its own.
+    let app = crate::window(None)?;
+    listen(&app, links);
+    app.run()?;
+    Ok(())
+}
+
+fn listen(app: &App, links: Receiver<String>) {
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        for (i, link) in links.into_iter().enumerate() {
+            let shown = weak.upgrade_in_event_loop(move |app| {
+                if let Some(offer) = parse(&link) {
+                    let mut offers: Vec<_> = app.get_offers().iter().collect();
+                    if !offers.contains(&offer) {
+                        offers.push(offer);
+                    }
+                    app.invoke_show_offers(model(offers));
+                } else if !link.is_empty() {
+                    app.set_notice("Ese enlace no es válido".into());
+                    app.set_notice_bad(true);
+                }
+                if i > 0 {
+                    call(&app);
+                }
+            });
+            if shown.is_err() {
+                break;
+            }
+        }
+    });
+}
+
+/// Wayland does not let a window come to the front by itself: the taskbar highlights it.
+fn call(app: &App) {
+    use i_slint_backend_winit::{WinitWindowAccessor, winit::window::UserAttentionType};
+    app.window().set_minimized(false);
+    app.window().with_winit_window(|window| {
+        window.focus_window();
+        window.request_user_attention(Some(UserAttentionType::Critical));
+    });
+}
+
+fn parse(link: &str) -> Option<Offer> {
+    let url = url::Url::parse(link.strip_prefix(SCHEME)?).ok()?;
+    let web = matches!(url.scheme(), "http" | "https");
+    web.then_some(Offer {
+        site: url.host_str()?.into(),
+        link: url.as_str().into(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn only_web_links_with_their_real_site() {
+        let site = |link| parse(link).map(|offer| offer.site.to_string());
+        let real = site("polaris360:https://mediafire.com@example.org/a%20b.7z");
+        assert_eq!(real.as_deref(), Some("example.org"));
+        for bad in [
+            "",
+            "https://example.org/a.7z",
+            "polaris360:",
+            "polaris360:file:///etc/passwd",
+            "polaris360:ftp://example.org/a.7z",
+        ] {
+            assert_eq!(site(bad), None, "{bad}");
+        }
+    }
+}
