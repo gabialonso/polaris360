@@ -1,12 +1,22 @@
 mod demo;
 mod engine;
+mod games;
+mod portal;
 mod table;
 
-use slint::{ComponentHandle, Global, Image, Model, ModelRc, VecModel};
-use std::{cell::RefCell, rc::Rc};
-use polaris_core::{File, Group};
-use table::{Game, Table};
 use engine::Engine;
+use slint::{
+    CloseRequestResponse, ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode,
+    VecModel,
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeSet, HashMap},
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+};
+use table::{Game, Table};
 
 slint::include_modules!();
 
@@ -23,7 +33,6 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     slint::set_xdg_app_id("polaris360")?;
     let app = App::new()?;
     Theme::get(&app).set_reduce_motion(system_reduces_motion());
-    app.set_folder("No conectado al motor aún".into());
 
     let table = if let Some(demo) = demo {
         let mut t = Table::new(demo::games(demo));
@@ -41,29 +50,14 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     let screen = Rc::new(RefCell::new(Screen {
         table,
         rows: Rc::default(),
-        shown: vec![],
-        page: Page::Queue,
+        filters: vec![],
         case: None,
+        covers: HashMap::new(),
+        changes: 0,
+        drives: vec![],
+        device: None,
     }));
     app.set_rows(ModelRc::from(screen.borrow().rows.clone()));
-    screen.borrow_mut().show(&app);
-
-    let engine = if demo.is_none() {
-        match Engine::open() {
-            Ok(e) => Some(e),
-            Err(e) => {
-                app.set_notice(format!("No se pudo abrir la cola: {e:#}").into());
-                None
-            }
-        }
-    } else {
-        None
-    };
-    if let Some(engine) = engine.as_ref() {
-        if let Err(e) = engine.refresh_screen(&mut screen.borrow_mut(), &app) {
-            app.set_notice(format!("No se pudo abrir la cola: {e:#}").into());
-        }
-    }
 
     // Every input changes the table and then updates what is on screen.
     macro_rules! on {
@@ -81,7 +75,11 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     on!(on_search, |t, text| t.search(&text));
     on!(on_filter, |t, filter| t.set_filter(filter));
     on!(on_sort, |t, column| t.sort_by(column));
-    on!(on_click, |t, row, ctrl, shift| t.click(row as usize, ctrl, shift));
+    on!(on_click, |t, row, ctrl, shift| t.click(
+        row as usize,
+        ctrl,
+        shift
+    ));
     on!(on_tick, |t, row| t.tick(row as usize));
     on!(on_context, |t, row| t.click(row as usize, false, false));
     on!(on_move, |t, delta, shift| t.step(delta as isize, shift));
@@ -90,107 +88,170 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     app.on_is_text(|data| data.has_plain_text());
     app.on_dropped_text(|data| data.plain_text().unwrap_or_default());
 
-    let weak = app.as_weak();
-    let screen_for_action = screen.clone();
-    let engine_for_action = Rc::new(RefCell::new(engine));
-    let engine_for_links = engine_for_action.clone();
-    app.on_action(move |action| {
-        let app = weak.unwrap();
-        let mut engine = engine_for_action.borrow_mut();
-        let mut screen = screen_for_action.borrow_mut();
-        match action {
-            Action::AddLinks => {
-                app.set_notice("Pegá los enlaces en el campo de arriba y presioná Enter.".into());
-            }
-            Action::Pause => {
-                if let Some(e) = engine.as_mut() {
-                    match e.pause() {
-                        Ok(()) => app.set_notice("Descargas pausadas.".into()),
-                        Err(e) => app.set_notice(format!("No se pudo pausar: {e:#}").into()),
-                    }
-                }
-            }
-            Action::Retry => {
-                if let Some(e) = engine.as_mut() {
-                    match e.retry_failed() {
-                        Ok(n) => app.set_notice(format!("Reencolados: {n}").into()),
-                        Err(e) => app.set_notice(format!("Reintento falló: {e:#}").into()),
-                    }
-                    let _ = e.refresh_screen(&mut screen, &app);
-                }
-            }
-            Action::Remove => {
-                if let Some(e) = engine.as_mut() {
-                    match e.remove_selected(&mut screen.table) {
-                        Ok(n) => app.set_notice(format!("Eliminados: {n}").into()),
-                        Err(e) => app.set_notice(format!("No se pudo eliminar: {e:#}").into()),
-                    }
-                    let _ = e.refresh_screen(&mut screen, &app);
-                }
-            }
-            Action::ChangeImage => {
-                app.set_notice("Cambiar imagen no está conectado aún.".into());
-            }
-            Action::Copy => {
-                if let Some(e) = engine.as_mut() {
-                    match e.copy_to_usb(&mut screen.table) {
-                        Ok(n) => app.set_notice(format!("Copiando {n} juego(s) a USB…").into()),
-                        Err(e) => app.set_notice(format!("No se pudo copiar: {e:#}").into()),
-                    }
-                }
-            }
-            Action::ChangeFolder => {
-                app.set_notice("Cambiar carpeta no está conectado aún.".into());
-            }
-        }
-        screen.show(&app);
-    });
-
-    let screen_for_links = screen.clone();
-    let weak_for_links = app.as_weak();
-    app.on_add_links(move |text| {
-        let app = weak_for_links.unwrap();
-        let mut engine = engine_for_links.borrow_mut();
-        let mut screen = screen_for_links.borrow_mut();
-        let links: Vec<String> = text
-            .split_whitespace()
-            .map(|s| s.to_owned())
-            .collect();
-        if links.is_empty() {
-            return;
-        }
-        match engine.as_mut() {
-            Some(e) => {
-                match e.add_links(&links) {
-                    Ok(n) => {
-                        app.set_notice(format!("Se añadieron {n} archivo(s). Iniciando descarga…").into());
-                        let _ = e.download(app.as_weak());
-                        let _ = e.refresh_screen(&mut screen, &app);
-                    }
-                    Err(err) => app.set_notice(format!("Error: {err:#}").into()),
-                }
-            }
-            None => app.set_notice("Motor no disponible (modo demo).".into()),
-        }
-        screen.show(&app);
-    });
-
+    if demo.is_none() {
+        connect(&app, &screen, polaris_core::data_dir())?;
+    }
+    screen.borrow_mut().show(&app);
     Ok(app)
+}
+
+/// Joins the window to the engine, which works on its own threads.
+fn connect(
+    app: &App,
+    screen: &Rc<RefCell<Screen>>,
+    data_dir: anyhow::Result<PathBuf>,
+) -> Result<(), slint::PlatformError> {
+    let engine = match data_dir.and_then(Engine::open) {
+        Ok(engine) => Rc::new(RefCell::new(engine)),
+        Err(err) => {
+            app.set_notice(format!("No se pudo abrir la lista de juegos: {err:#}").into());
+            app.set_notice_bad(true);
+            return Ok(());
+        }
+    };
+    let saved = |key| engine.borrow().queue.setting(key).ok().flatten();
+    app.set_options(Options {
+        downloads: saved("downloads").and_then(|n| n.parse().ok()).unwrap_or(2),
+        iso_to_god: saved("iso").as_deref() != Some("xex"),
+    });
+
+    // Runs something in the engine, says what went wrong and shows the result right away.
+    let run = {
+        let (weak, screen, engine) = (app.as_weak(), screen.clone(), engine.clone());
+        move |action: &dyn Fn(&mut Engine, &mut Screen, &App) -> anyhow::Result<()>| {
+            let app = weak.unwrap();
+            let (mut engine, mut screen) = (engine.borrow_mut(), screen.borrow_mut());
+            let result = action(&mut engine, &mut screen, &app)
+                .and_then(|()| engine.tick())
+                .and_then(|()| screen.read(&engine, &app));
+            if let Err(err) = result {
+                engine.say(games::friendly(&format!("{err:#}")), true);
+            }
+            screen.show(&app);
+        }
+    };
+    run(&|_, _, _| Ok(()));
+
+    let timer = Timer::default();
+    let tick = run.clone();
+    timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
+        tick(&|_, _, _| Ok(()));
+    });
+
+    let go = run.clone();
+    app.on_action(move |action| {
+        go(&|engine, screen, app| {
+            match action {
+                Action::Pause if engine.paused => engine.paused = false,
+                Action::Pause => engine.pause(),
+                Action::Retry => engine.retry()?,
+                Action::Remove => {
+                    let table = &screen.table;
+                    let ticked = table.rows.iter().filter(|g| table.ticked.contains(g));
+                    let dirs: BTreeSet<_> = ticked.map(|&g| table.games[g].dir.clone()).collect();
+                    for dir in &dirs {
+                        engine.queue.remove(dir)?;
+                    }
+                    engine.say(
+                        "Quitado de la lista. Los archivos siguen en la carpeta de descarga",
+                        false,
+                    );
+                }
+                Action::ChangeImage => {
+                    if let Some(game) = screen.table.current() {
+                        let id = u32::from_str_radix(&screen.table.games[game].title_id, 16)?;
+                        engine.choose_cover(id);
+                    }
+                }
+                Action::Copy => {
+                    let games: Vec<_> = screen.table.to_copy().collect();
+                    if let Some(drive) = screen.drive() {
+                        engine.copy(&games, drive.clone())?;
+                    }
+                }
+                Action::CancelCopy => engine.cancel_copy(),
+                Action::Eject => {
+                    if let Some(drive) = screen.drive() {
+                        engine.eject(drive.clone());
+                    }
+                }
+                Action::ChangeFolder => engine.choose_folder()?,
+                Action::OpenFolder => {
+                    let folder = engine.queue.folder()?;
+                    std::fs::create_dir_all(&folder)?;
+                    std::process::Command::new("xdg-open").arg(folder).spawn()?;
+                }
+                Action::SaveOptions => {
+                    let options = app.get_options();
+                    let iso = if options.iso_to_god { "god" } else { "xex" };
+                    engine.queue.set_setting("iso", iso)?;
+                    let downloads = options.downloads.to_string();
+                    engine.queue.set_setting("downloads", &downloads)?;
+                }
+            }
+            Ok(())
+        });
+    });
+    let go = run.clone();
+    app.on_add_links(move |text| go(&|engine, _, _| engine.add_links(&text)));
+    let go = run.clone();
+    app.on_unlock(move |password| {
+        go(&|engine, screen, _| {
+            if let Some(game) = screen.table.games.iter().find(|game| game.locked) {
+                engine.queue.set_password(&game.dir, &password)?;
+                engine.paused = false;
+            }
+            Ok(())
+        });
+    });
+    let go = run;
+    app.on_pick_drive(move |i| {
+        go(&|engine, screen, _| {
+            let drive = &screen.drives[i as usize];
+            screen.device = Some(drive.device.clone());
+            if drive.mount.is_none() {
+                engine.mount(drive.clone());
+            }
+            Ok(())
+        });
+    });
+
+    let weak = app.as_weak();
+    let warned = Cell::new(false);
+    app.window().on_close_requested(move || {
+        // The timer lives as long as the window.
+        let _ = &timer;
+        let mut engine = engine.borrow_mut();
+        if engine.copying() && !warned.replace(true) {
+            let app = weak.unwrap();
+            app.set_notice("Se está copiando al USB. Cerrá otra vez para cortar la copia".into());
+            app.set_notice_bad(true);
+            return CloseRequestResponse::KeepWindowShown;
+        }
+        engine.close();
+        CloseRequestResponse::HideWindow
+    });
+    Ok(())
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
 }
 
-pub(crate) struct Screen {
+struct Screen {
     table: Table,
     rows: Rc<VecModel<Row>>,
-    /// Game, tick and current mark of each row already in `rows`.
-    shown: Vec<(usize, bool, bool)>,
-    /// The page `rows` was built for.
-    page: Page,
-    /// The game whose case is on screen.
-    case: Option<usize>,
+    /// The ones on screen: replacing the model would lose a click halfway.
+    filters: Vec<FilterChip>,
+    /// The game whose case is on screen, and the case.
+    case: Option<(usize, Image)>,
+    /// Picture for the list and for the details, by TitleID.
+    covers: HashMap<String, (Image, Image)>,
+    /// `Live::changes` when `covers` was filled.
+    changes: usize,
+    drives: Vec<polaris_usb::Drive>,
+    /// The chosen drive.
+    device: Option<String>,
 }
 
 impl Screen {
@@ -200,23 +261,20 @@ impl Screen {
         let new: Vec<_> = table
             .rows
             .iter()
-            .map(|&g| (g, table.ticked.contains(&g), Some(g) == current))
+            .map(|&g| {
+                let ticked = table.ticked.contains(&g);
+                row(&table.games[g], table.page, ticked, Some(g) == current)
+            })
             .collect();
-        let row = |&(g, ticked, current): &(usize, bool, bool)| {
-            row(&table.games[g], table.page, ticked, current)
-        };
-        // The status text depends on the page, so a page change rebuilds every row.
-        if new.len() == self.shown.len() && table.page == self.page {
-            for (i, key) in new.iter().enumerate() {
-                if *key != self.shown[i] {
-                    self.rows.set_row_data(i, row(key));
+        if new.len() == self.rows.row_count() {
+            for (i, row) in new.into_iter().enumerate() {
+                if self.rows.row_data(i).as_ref() != Some(&row) {
+                    self.rows.set_row_data(i, row);
                 }
             }
         } else {
-            self.rows.set_vec(new.iter().map(row).collect::<Vec<_>>());
+            self.rows.set_vec(new);
         }
-        self.shown = new;
-        self.page = table.page;
 
         app.set_current_row(table.current_row().map_or(-1, |row| row as i32));
         app.set_ticked_here(table.ticked_here() as i32);
@@ -225,8 +283,16 @@ impl Screen {
         app.set_copy_size(table.to_copy().map(|g| g.size).sum());
         app.set_queue_count(table.count(Page::Queue, Filter::All) as i32);
         app.set_library_count(table.count(Page::Library, Filter::All) as i32);
-        app.set_missing_count(table.count(Page::Covers, Filter::NoCover) as i32);
-        app.set_filters(model(filters(table)));
+        app.set_problem_count(table.count(Page::Queue, Filter::Problems) as i32);
+        app.set_active_count(table.count(Page::Queue, Filter::Active) as i32);
+        let locked = table.games.iter().find(|game| game.locked);
+        app.set_locked_name(locked.map_or("", |game| &game.name).into());
+        app.set_locked_status(locked.map_or("", |game| &game.status).into());
+        let filters = filters(table);
+        if filters != self.filters {
+            app.set_filters(model(filters.clone()));
+            self.filters = filters;
+        }
         app.set_current_filter(table.filter());
         app.set_has_sort(table.sort().is_some());
         if let Some((column, ascending)) = table.sort() {
@@ -236,124 +302,127 @@ impl Screen {
         if let Some(game) = current {
             app.set_detail(detail(&table.games[game], table.page));
         }
-        if current.is_some() && current != self.case {
-            self.case = current;
-            let case = current.map_or(slint::Image::default(), |g| table.games[g].case.clone());
+        let case = current.map(|g| (g, table.games[g].case.clone()));
+        if case.is_some() && case != self.case {
+            let image = case
+                .as_ref()
+                .map(|(_, image)| image.clone())
+                .unwrap_or_default();
+            self.case = case;
             let show_b = !app.get_show_b();
-            if show_b { app.set_case_b(case) } else { app.set_case_a(case) }
+            if show_b {
+                app.set_case_b(image)
+            } else {
+                app.set_case_a(image)
+            }
             app.set_show_b(show_b);
         }
     }
-}
 
-impl Screen {
-    /// Replaces the game list with the current queue contents (files + detected groups).
-    pub(crate) fn set_queue(&mut self, files: Vec<File>, groups: Vec<Group>) {
-        let mut games: Vec<Game> = Vec::new();
-
-        for file in files {
-            let state = match file.state.as_str() {
-                "pending" => State::Waiting,
-                "downloading" => State::Working,
-                "done" => State::Ready,
-                "error" => State::Failed,
-                _ => State::Waiting,
+    /// Takes the queue and what the engine is doing now.
+    fn read(&mut self, engine: &Engine, app: &App) -> anyhow::Result<()> {
+        let (files, groups) = (engine.queue.list()?, engine.queue.groups()?);
+        let mut live = engine.live();
+        let mut games = games::games(files, groups, &live, engine.paused);
+        if live.changes != self.changes {
+            self.changes = live.changes;
+            self.covers.clear();
+        }
+        for game in games.iter_mut().filter(|game| game.in_library) {
+            let load = || {
+                let id = u32::from_str_radix(&game.title_id, 16).unwrap_or_default();
+                let path = engine.cover_image(id);
+                match engine::thumbnail(&path) {
+                    Some(thumb) => (thumb, Image::load_from_path(&path).unwrap_or_default()),
+                    None => Default::default(),
+                }
             };
-            let lower = file.name.to_ascii_lowercase();
-            let format = if lower.ends_with(".iso") { "ISO" }
-                else if lower.ends_with(".rar") { "RAR" }
-                else if lower.ends_with(".7z") { "7Z" }
-                else if lower.ends_with(".zip") { "ZIP" }
-                else { "File" };
-            let size = file.size.map_or(0.0, |s| s as f32 / 1_000_000_000.0);
-            let status = file.message.unwrap_or_else(|| file.state.clone());
-            games.push(Game {
-                name: file.name,
-                title_id: String::new(),
-                size,
-                format,
-                step: -1,
-                progress: -1.0,
-                state,
-                status,
-                speed: "",
-                time_left: "",
-                source: "",
-                in_queue: true,
-                in_library: false,
-                on_usb: false,
-                thumb: Default::default(),
-                case: Default::default(),
-            });
+            let covers = self
+                .covers
+                .entry(game.title_id.clone())
+                .or_insert_with(load);
+            (game.thumb, game.case) = covers.clone();
         }
 
-        for group in groups {
-            let name = group.name();
-            if group.games.is_empty() {
-                let state = match group.state.as_str() {
-                    "done" => State::Ready,
-                    "error" => State::Failed,
-                    "password needed" => State::Waiting,
-                    "working" => State::Working,
-                    _ => State::Waiting,
-                };
-                games.push(Game {
-                    name: name.clone(),
-                    title_id: String::new(),
-                    size: 0.0,
-                    format: "Group",
-                    step: if group.step == "detect" { 4 } else { 2 },
-                    progress: -1.0,
-                    state,
-                    status: group.message.unwrap_or_else(|| group.state.clone()),
-                    speed: "",
-                    time_left: "",
-                    source: "",
-                    in_queue: false,
-                    in_library: true,
-                    on_usb: false,
-                    thumb: Default::default(),
-                    case: Default::default(),
-                });
-            }
-            for game in &group.games {
-                let kind = match game.kind.as_str() {
-                    "ISO" => "ISO",
-                    "XEX folder" => "XEX",
-                    "XBE folder (original Xbox)" => "XBE",
-                    "GOD" => "GOD",
-                    "incomplete GOD" => "GOD",
-                    s if s.starts_with("STFS") => "STFS",
-                    _ => "File",
-                };
-                let title_id = format!("{:08X}", game.title_id);
-                games.push(Game {
-                    name: game.name.clone().unwrap_or_else(|| name.clone()),
-                    title_id,
-                    size: 0.0,
-                    format: kind,
-                    step: 6,
-                    progress: -1.0,
-                    state: State::Ready,
-                    status: "Listo para copiar".into(),
-                    speed: "",
-                    time_left: "",
-                    source: "",
-                    in_queue: false,
-                    in_library: true,
-                    on_usb: false,
-                    thumb: Default::default(),
-                    case: Default::default(),
-                });
-            }
+        if live.drives != self.drives {
+            self.drives.clone_from(&live.drives);
+            app.set_drives(model(self.drives.iter().map(drive).collect()));
         }
+        if self.drive().is_none() {
+            let usable = self
+                .drives
+                .iter()
+                .find(|d| problem(d).is_empty() && d.mount.is_some());
+            self.device = usable.map(|drive| drive.device.clone());
+        }
+        let chosen = self.drive().map(|drive| drive.device.clone());
+        let index = self
+            .drives
+            .iter()
+            .position(|d| Some(&d.device) == chosen.as_ref());
+        app.set_drive_index(index.map_or(-1, |i| i as i32));
+        live.chosen = self.drive().and_then(|drive| drive.mount.clone());
 
+        let copying = live.copying.clone();
+        app.set_copying(copying.is_some());
+        let (part, doing) = copying.unwrap_or_default();
+        app.set_copy_progress(part);
+        app.set_copy_text(doing.clone().into());
+        app.set_paused(engine.paused);
+        app.set_folder(engine.queue.folder()?.to_string_lossy().as_ref().into());
+        let speed: u64 = live.active.values().map(|&(_, speed)| speed).sum();
+        let activity = if live.looking_up > 0 {
+            "Buscando el archivo del enlace…".into()
+        } else if !doing.is_empty() {
+            format!("{doing}: {:.0}%", part * 100.0)
+        } else if engine.paused && games.iter().any(|game| game.state == State::Paused) {
+            "En pausa".into()
+        } else if speed > 0 {
+            format!("Descargando a {:.1} MB/s", speed as f32 / 1e6)
+        } else {
+            let working = games.iter().find(|game| game.state == State::Working);
+            working.map_or(String::new(), |game| {
+                format!("{}: {}", game.status, game.name)
+            })
+        };
+        app.set_activity(activity.into());
+        let free = |free| format!("{} GB libres en este equipo", free / 1_000_000_000);
+        app.set_disk(live.disk_free.map_or(String::new(), free).into());
+        if let Some((notice, bad)) = live.notice.take() {
+            app.set_notice(notice.into());
+            app.set_notice_bad(bad);
+        }
+        drop(live);
         self.table.set_games(games);
+        Ok(())
     }
 
-    /// Updates a single group after a core event (extract/detect step changed).
-    pub(crate) fn table_changed(&mut self, _group: &Group) {
-        // The window re-reads from the queue on the next show(); kept for future use.
+    /// The chosen drive, if it is still plugged in and can be used.
+    fn drive(&self) -> Option<&polaris_usb::Drive> {
+        let usable = |d: &&polaris_usb::Drive| problem(d).is_empty() && d.mount.is_some();
+        let chosen = |d: &&polaris_usb::Drive| Some(&d.device) == self.device.as_ref();
+        self.drives.iter().filter(usable).find(chosen)
+    }
+}
+
+/// Why a drive cannot be used, or nothing.
+fn problem(drive: &polaris_usb::Drive) -> &'static str {
+    if !matches!(drive.fs.as_str(), "FAT32" | "vfat") {
+        "Tiene que ser FAT32"
+    } else if drive.read_only {
+        "Protegido contra escritura"
+    } else {
+        ""
+    }
+}
+
+fn drive(drive: &polaris_usb::Drive) -> Drive {
+    Drive {
+        name: drive.label.as_deref().unwrap_or("USB").into(),
+        capacity: drive.size as f32 / 1e9,
+        free: drive.free.unwrap_or(0) as f32 / 1e9,
+        problem: problem(drive).into(),
+        mounted: drive.mount.is_some(),
     }
 }
 
@@ -361,12 +430,15 @@ fn filters(table: &Table) -> Vec<FilterChip> {
     let filters: &[(Filter, &str)] = match table.page {
         Page::Queue => &[
             (Filter::All, "Todos"),
-            (Filter::Active, "En progreso"),
-            (Filter::Ready, "Listo"),
-            (Filter::Problems, "Problemas"),
+            (Filter::Active, "En curso"),
+            (Filter::Ready, "Listos"),
+            (Filter::Problems, "Con problemas"),
         ],
-        Page::Covers => &[(Filter::All, "Todos"), (Filter::NoCover, "Faltantes")],
-        _ => &[(Filter::All, "Todos"), (Filter::NotOnUsb, "No en USB")],
+        Page::Covers => &[(Filter::All, "Todos"), (Filter::NoCover, "Sin carátula")],
+        _ => &[
+            (Filter::All, "Todos"),
+            (Filter::NotOnUsb, "Faltan en el USB"),
+        ],
     };
     let chip = |&(filter, label): &(Filter, &str)| FilterChip {
         filter,
@@ -381,18 +453,21 @@ fn status(game: &Game, page: Page, ticked: bool) -> (&str, Tone) {
         Page::Queue if game.state == State::Failed => (&game.status, Tone::Bad),
         Page::Queue if game.state == State::Ready => (&game.status, Tone::Good),
         Page::Queue => (&game.status, Tone::Plain),
-        Page::Covers if missing => ("Faltante", Tone::Bad),
-        Page::Covers => ("Listo", Tone::Plain),
-        _ if game.on_usb => ("En USB", Tone::Plain),
+        Page::Covers if missing => ("Sin carátula", Tone::Plain),
+        Page::Covers => ("Con carátula", Tone::Good),
+        _ if game.on_usb => ("Ya está en el USB", Tone::Good),
         Page::Usb if ticked => ("Se copiará", Tone::Good),
-        Page::Library if missing => ("Sin portada", Tone::Bad),
         Page::Library => ("Listo para copiar", Tone::Plain),
-        _ => ("No seleccionado", Tone::Plain),
+        _ => ("Marcalo para copiarlo", Tone::Plain),
     }
 }
 
 fn progress(game: &Game, page: Page) -> f32 {
-    if page == Page::Queue { game.progress } else { -1.0 }
+    if page == Page::Queue {
+        game.progress
+    } else {
+        -1.0
+    }
 }
 
 fn row(game: &Game, page: Page, ticked: bool, current: bool) -> Row {
@@ -411,16 +486,24 @@ fn row(game: &Game, page: Page, ticked: bool, current: bool) -> Row {
 }
 
 fn detail(game: &Game, page: Page) -> Detail {
-    let page = if page == Page::Usb { Page::Library } else { page };
+    let page = if page == Page::Usb {
+        Page::Library
+    } else {
+        page
+    };
     let (status, tone) = status(game, page, false);
-    let size = format!("{:.1} GB", game.size);
+    let size = match game.size {
+        0.0 => String::new(),
+        size if size < 0.1 => format!("{:.0} MB", (size * 1000.0).max(1.0)),
+        size => format!("{size:.1} GB"),
+    };
     let facts = [
-        ("Speed", game.speed),
-        ("Time left", game.time_left),
-        ("Size", &size),
-        ("Format", game.format),
+        ("Velocidad", &*game.speed),
+        ("Falta", &game.time_left),
+        ("Tamaño", &size),
+        ("Formato", game.format),
         ("TitleID", &game.title_id),
-        ("From", game.source),
+        ("Origen", &game.source),
     ];
     let facts = facts.iter().filter(|(_, value)| !value.is_empty());
     Detail {
@@ -429,9 +512,13 @@ fn detail(game: &Game, page: Page) -> Detail {
         tone,
         progress: progress(game, page),
         step: if page == Page::Queue { game.step } else { -1 },
+        message: (&game.message).into(),
         facts: model(
             facts
-                .map(|&(label, value)| Fact { label: label.into(), value: value.into() })
+                .map(|&(label, value)| Fact {
+                    label: label.into(),
+                    value: value.into(),
+                })
                 .collect(),
         ),
     }

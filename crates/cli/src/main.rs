@@ -14,14 +14,14 @@ Uso:
   polaris add [--dir <carpeta>] <enlaces...>   añadir a la cola y descargar
   polaris resume                              reanudar lo pendiente
   polaris retry                               intentar de nuevo lo que falló
-  polaris cola                                listar la cola y los juegos encontrados
+  polaris queue                               listar la cola y los juegos encontrados
   polaris password <grupo>                    extraer un grupo que necesita contraseña
-  polaris extraer <archivo> <nueva_carpeta>   extraer un ZIP, 7z o RAR
-  polaris detectar <carpeta>                  listar los juegos en una carpeta
+  polaris extract <archivo> <nueva_carpeta>   extraer un ZIP, 7z o RAR
+  polaris detect <carpeta>                    listar los juegos en una carpeta
   polaris doctor                              verificar las herramientas que Polaris necesita
   polaris cover <image> <TitleID: 8 hex digits> <output_folder>
   polaris god <iso> <carpeta_salida>
-  polaris resolver <url de MediaFire>";
+  polaris resolve <url de MediaFire>";
 
 /// Writes to the terminal ignoring errors: with `polaris queue | head`, println! would panic.
 macro_rules! say {
@@ -383,7 +383,10 @@ fn extract(archive: &Path, dest: &Path) -> anyhow::Result<ExitCode> {
 fn detect(dir: &Path) -> anyhow::Result<()> {
     let games = polaris_core::detect(dir)?;
     if games.is_empty() {
-        say!("No se reconoció ningún juego en {}", clean(&dir.to_string_lossy()));
+        say!(
+            "No se reconoció ningún juego en {}",
+            clean(&dir.to_string_lossy())
+        );
     }
     games.iter().for_each(show_game);
     Ok(())

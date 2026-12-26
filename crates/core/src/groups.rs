@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::{
+        PoisonError,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -15,15 +16,15 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
-use image::{ImageBuffer, Rgba};
-use polaris_aurora::make_cover;
 use polaris_extract::{ExtractError, is_archive};
-use polaris_xbox::{Detected, Kind, iso_to_god};
+use polaris_xbox::{Detected, Kind, iso_to_god, iso_to_xex};
 use rusqlite::params;
 
 use crate::{Event, Queue, Summary};
 
 const NEEDS_PASSWORD: &str = "password needed";
+/// Folder of a conversion in progress.
+const CONVERTING: &str = ".polaris-convert";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Game {
@@ -61,7 +62,7 @@ pub struct Group {
     pub dir: PathBuf,
     /// Name, inside `dir`, of the folder it is extracted to.
     output: String,
-    /// extract or detect.
+    /// extract, detect or convert.
     pub step: String,
     /// pending, working, done, error or password needed.
     pub state: String,
@@ -70,10 +71,34 @@ pub struct Group {
 }
 
 impl Group {
+    /// A group that is not in any queue, to try out what shows it.
+    pub fn sample(dir: &str, step: &str, state: &str) -> Self {
+        Self {
+            dir: dir.into(),
+            output: String::new(),
+            step: step.into(),
+            state: state.into(),
+            message: None,
+            games: Vec::new(),
+        }
+    }
+
     pub fn name(&self) -> String {
         let name = self.dir.file_name().unwrap_or_default();
         name.to_string_lossy().into_owned()
     }
+}
+
+/// Whether `path` is inside one of the folders `convert` makes.
+fn converted(group: &Group, path: &Path) -> bool {
+    let inside = path.strip_prefix(&group.dir).ok();
+    let folder = inside.and_then(|path| path.iter().next()?.to_str());
+    folder.is_some_and(|name| {
+        name == CONVERTING
+            || ["god", "xex"]
+                .iter()
+                .any(|kind| name.starts_with(&format!("{}-{kind}-", group.output)))
+    })
 }
 
 /// The games in a folder.
@@ -263,7 +288,14 @@ impl Queue {
                 .into_iter()
                 .find(|group| group.state == "pending");
             match next {
-                Some(group) => self.process(group, None, stop, on_change)?,
+                Some(group) => {
+                    let password = self
+                        .passwords
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(&group.dir);
+                    self.process(group, password.as_deref(), stop, on_change)?;
+                }
                 None if last => return Ok(()),
                 None => thread::sleep(Duration::from_millis(200)),
             }
@@ -363,40 +395,79 @@ impl Queue {
         for folder in folders {
             games.extend(detect(&folder)?);
         }
-        // After detection: convert ISOs to GOD and generate placeholder covers.
-        for game in &mut games {
-            if game.kind == "ISO" {
-                let iso_path = &game.path;
-                if iso_path.exists() {
-                    let god_dir = iso_path.with_extension("");
-                    let _ = iso_to_god(iso_path, &god_dir);
-                }
-            }
-            // Generate a placeholder cover from the TitleID so the UI shows something.
-            let cover_bytes = Self::make_placeholder_cover(game.title_id);
-            let _ = make_cover(&cover_bytes, game.title_id, &game.path.parent().unwrap_or(Path::new(".")));
-        }
-        Ok(games)
+        // What an earlier attempt converted is found again below.
+        games.retain(|game| !converted(group, &game.path));
+        self.convert(group, games, stop, on_change)
     }
 
-    /// A simple placeholder cover: dark background with a lime square derived from the TitleID.
-    fn make_placeholder_cover(title_id: u32) -> Vec<u8> {
-        let (r, g, b) = (
-            ((title_id >> 16) & 0xFF) as u8,
-            ((title_id >> 8) & 0xFF) as u8,
-            (title_id & 0xFF) as u8,
-        );
-        let img: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_fn(900, 600, |x, y| {
-            if x < 100 || x > 800 || y < 100 || y > 500 {
-                Rgba([0x13, 0x17, 0x13, 0xFF]) // dark background
-            } else {
-                Rgba([0xB9u8, 0xEC, 0x2C, 0xFF].map(|c| c.wrapping_add(r).wrapping_add(g).wrapping_add(b) / 3)) // lime accent
+    /// Replaces the ISO images, which the console cannot run, with what it can.
+    ///
+    /// A folder that exists is already complete, because it only gets its name at the end.
+    fn convert(
+        &self,
+        group: &mut Group,
+        games: Vec<Game>,
+        stop: &AtomicBool,
+        on_change: &mut impl FnMut(&Group),
+    ) -> Result<Vec<Game>, ExtractError> {
+        let (isos, mut ready): (Vec<_>, Vec<_>) =
+            games.into_iter().partition(|game| game.kind == "ISO");
+        if isos.is_empty() {
+            return Ok(ready);
+        }
+        group.step = "convert".into();
+        self.save(group)?;
+        on_change(group);
+        let to_xex = self.setting("iso")?.as_deref() == Some("xex");
+        let kind = if to_xex { "xex" } else { "god" };
+        for (i, iso) in isos.iter().enumerate() {
+            let folder = group.dir.join(format!("{}-{kind}-{}", group.output, i + 1));
+            if !folder.exists() {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(anyhow!("interrupted").into());
+                }
+                let size = fs::metadata(&iso.path).map_err(anyhow::Error::from)?.len();
+                if crate::free_space(&group.dir).is_some_and(|free| free < size) {
+                    return Err(anyhow!("not enough space: converting needs {size} bytes").into());
+                }
+                let partial = group.dir.join(CONVERTING);
+                if partial.exists() {
+                    fs::remove_dir_all(&partial).context("could not clean up")?;
+                }
+                if to_xex {
+                    iso_to_xex(&iso.path, &partial)?;
+                } else {
+                    iso_to_god(&iso.path, &partial)?;
+                }
+                fs::rename(&partial, &folder).context("could not rename the converted game")?;
             }
-        });
-        let mut png = Vec::new();
-        let mut cursor = std::io::Cursor::new(&mut png);
-        img.write_to(&mut cursor, image::ImageFormat::Png).unwrap();
-        png
+            ready.extend(detect(&folder)?);
+        }
+        Ok(ready)
+    }
+
+    /// Whether there are downloaded groups still to be processed.
+    pub(crate) fn has_groups_left(&self) -> Result<bool> {
+        // In this order: a group may be created between the two queries, never undone.
+        let new = "SELECT EXISTS (SELECT 1 FROM files WHERE dir NOT IN (SELECT dir FROM groups)
+                   GROUP BY dir HAVING min(state = 'done'))";
+        let known = "SELECT EXISTS (SELECT 1 FROM groups WHERE state IN ('pending', 'working'))";
+        let ask = |query| self.db.query_row(query, [], |row| row.get::<_, bool>(0));
+        Ok(ask(new)? || ask(known)?)
+    }
+
+    /// Queues again a group that needs a password. It is kept only in memory, until it is used.
+    pub fn set_password(&self, dir: &Path, password: &str) -> Result<()> {
+        let mut passwords = self
+            .passwords
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        passwords.insert(dir.to_owned(), password.to_owned());
+        self.db.execute(
+            "UPDATE groups SET state = 'pending', message = NULL WHERE dir = ?1 AND state = ?2",
+            params![dir.to_str(), NEEDS_PASSWORD],
+        )?;
+        Ok(())
     }
 
     fn save(&self, group: &Group) -> Result<()> {

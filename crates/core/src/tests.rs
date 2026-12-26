@@ -524,3 +524,47 @@ fn data_folder_is_private_and_unknown_schemas_are_rejected() {
     queue.db.execute_batch("PRAGMA user_version = 99").unwrap();
     assert!(Queue::open(&tmp.0).is_err());
 }
+
+#[test]
+fn a_removed_download_is_cancelled() {
+    let tmp = TempDir::new();
+    let mut queue = tmp.queue();
+    queue
+        .add(
+            &[remote("endless", "endless"), remote("good", "good")],
+            None,
+        )
+        .unwrap();
+    let dir = queue.list().unwrap()[0].dir.clone();
+    let fake = Fake::default();
+    let summary = run_until(&queue, &fake, &AtomicBool::new(false), |event| {
+        if let Event::Progress(_) = event {
+            queue.remove(&dir).unwrap();
+        }
+    });
+    assert_eq!((summary.done, summary.failed), (1, 0));
+    assert_eq!(*fake.removed.borrow(), ["endless"]);
+    assert_eq!(states(&queue), ["done"]);
+}
+
+#[test]
+fn a_retry_starts_over_what_cannot_be_resumed() {
+    let tmp = TempDir::new();
+    let mut queue = tmp.queue();
+    queue
+        .add(
+            &[remote("page", "page"), remote("partial", "partial")],
+            None,
+        )
+        .unwrap();
+    let files = queue.list().unwrap();
+    for file in &files {
+        fs::create_dir_all(&file.dir).unwrap();
+        fs::write(file.path(), "x").unwrap();
+        queue.set_state(file, "error", Some("failed")).unwrap();
+    }
+    fs::write(files[1].dir.join("partial.aria2"), "").unwrap();
+    queue.discard_broken().unwrap();
+    assert!(!files[0].path().exists());
+    assert!(files[1].path().exists(), "it can be resumed");
+}

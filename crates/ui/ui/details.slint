@@ -9,9 +9,11 @@ export struct Detail {
     status: string,
     tone: Tone,
     progress: float,
-    // Position in the eight steps, or -1 outside the queue.
+    // Position in the six steps, or -1 outside the queue.
     step: int,
     facts: [Fact],
+    // The engine's own words when something fails.
+    message: string,
 }
 
 export component Details inherits Panel {
@@ -25,10 +27,10 @@ export component Details inherits Panel {
     callback act;
     callback close;
 
-    property <[string]> steps: ["Enlace", "Descarga", "Extraer", "Detectar", "Convertir", "Portada", "Copiar", "Verificar"];
+    property <[string]> steps: ["Enlace", "Descarga", "Extraer", "Detectar", "Convertir", "Listo"];
 
     accessible-role: groupbox;
-    accessible-label: "Details of " + detail.name;
+    accessible-label: "Detalles de " + detail.name;
     TouchArea {}
     VerticalLayout {
         padding: 20px;
@@ -40,7 +42,7 @@ export component Details inherits Panel {
                 alignment: center;
                 spacing: 8px;
                 HorizontalLayout { alignment: center; Icon { width: 56px; height: 56px; source: Icons.case; tint: Theme.outline; } }
-                Label { text: "Todavía no hay portada"; color: Theme.text-2; horizontal-alignment: center; }
+                Label { text: "Sin carátula"; color: Theme.text-2; horizontal-alignment: center; }
             }
             for case[i] in [root.case-a, root.case-b]: Image {
                 y: 0;
@@ -74,8 +76,9 @@ export component Details inherits Panel {
                     background: i < root.detail.step ? Theme.done : i > root.detail.step ? Theme.track : root.detail.tone == Tone.bad ? Theme.error-fill : Theme.accent;
                 }
             }
-            Label { text: "Paso " + (root.detail.step + 1) + " de 8: " + root.steps[root.detail.step]; font-size: Theme.small; color: Theme.text-2; }
+            Label { text: "Paso " + (root.detail.step + 1) + " de 6: " + root.steps[root.detail.step]; font-size: Theme.small; color: Theme.text-2; }
         }
+        if root.detail.message != "": Text { text: root.detail.message; font-size: Theme.small; color: Theme.text-2; wrap: word-wrap; }
         for fact in root.detail.facts: HorizontalLayout {
             Label { text: fact.label; color: Theme.text-2; }
             Label { text: fact.value; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; }

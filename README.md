@@ -4,7 +4,7 @@
 
 Polaris360 prepares your own Xbox 360 games for a modded console running the Aurora dashboard. The goal: paste links, and it downloads and extracts them, identifies each game, converts ISO images to Games on Demand (GOD), builds the Aurora cover and copies everything to a USB drive.
 
-**Early development.** There is only a command line for now, and nothing it produces has been confirmed on a real console yet. Linux comes first; Windows and macOS are planned.
+**Early development.** Nothing it produces has been confirmed on a real console yet. Linux comes first; Windows and macOS are planned.
 
 ## Status
 
@@ -13,16 +13,16 @@ Polaris360 prepares your own Xbox 360 games for a modded console running the Aur
 | Downloads: MediaFire, Pixeldrain, Internet Archive, direct links | Works and resumes after an interruption; tested mostly against a local server |
 | Extraction: ZIP, 7z, RAR, multi-part, passwords | Works, runs after each download; not tested with RAR files made by WinRAR |
 | Detection: ISO, XEX folder, GOD, DLC and updates | Works, runs after extraction; not tested with a complete ISO |
-| ISO → GOD | Output matches `iso2god` on test images |
+| ISO → GOD or folder | Runs after detection; GOD output matches `iso2god` on test images |
 | Aurora covers (`.asset`) | Same structure as real files; not yet seen on a console |
-| Verified USB copy (FAT32) | Library only; not yet tested on a real drive |
-| Graphical interface | In progress |
+| Verified USB copy (FAT32) | Works from the window; not yet tested on a real drive |
+| Graphical interface | Covers the whole process, in Spanish; the design is still changing |
 
 Polaris360 does not search for games, host them, or bypass captchas, waiting times or paid accounts. Use it with games you own.
 
 ## Design
 
-Concept images for the interface, which is not built yet. The games shown are made up. Measures and colours are in [docs/design.md](docs/design.md).
+Concept images: the interface does not look like this yet. The games shown are made up. Measures and colours are in [docs/design.md](docs/design.md).
 
 ![Queue](docs/mockups/desktop-en/01-queue.jpg)
 
@@ -40,6 +40,7 @@ You need Rust 1.99 or later, `aria2c`, 7-Zip (`7zz` or `7z`) and `unar`.
 sudo dnf install rust cargo aria2 7zip unar
 
 cargo build --release
+./target/release/polaris360       # opens the window
 ./target/release/polaris doctor   # checks the external tools
 ./target/release/polaris          # lists the commands
 ./target/release/polaris add <links>   # downloads, extracts and identifies; Ctrl+C stops

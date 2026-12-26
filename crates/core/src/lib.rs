@@ -1,10 +1,11 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     env, fs, mem,
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -16,20 +17,22 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use polaris_download::{Aria2, State, Status};
 use polaris_resolvers::RemoteFile;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
-use sha1::{Digest as _, Sha1};
-use sha2::{Digest as _, Sha256};
 
+mod copy;
 mod groups;
+pub use copy::{cover_destination, destinations, is_on};
 pub use groups::{Game, Group, detect, extract};
 pub use polaris_extract::ExtractError;
 
-const MAX_DOWNLOADS: usize = 2;
+/// Simultaneous downloads unless the `downloads` setting says otherwise.
+const DOWNLOADS: usize = 2;
 const TICK: Duration = Duration::from_millis(500);
 /// Failed status requests in a row before giving up on a live aria2.
 const MAX_SILENCE: u32 = 5;
 /// Waits, in ticks, between attempts while there is no connection: 5 s to 1 min.
 const PAUSES: [u32; 5] = [10, 30, 60, 120, 120];
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
+const CHANGED: &str = "the file changed on the server";
 const COLUMNS: &str = "id, link, name, size, sha256, sha1, version, dir, state, message";
 /// The fragment holds a link pasted by hand: it does not tell files apart.
 const LINK_KEY: &str = "substr(link, 1, instr(link || '#', '#') - 1)";
@@ -120,7 +123,7 @@ impl File {
                 & same(&mut self.sha256, remote.sha256)
                 & same(&mut self.sha1, remote.sha1)
                 & same(&mut self.version, remote.version),
-            "the file changed on the server since the download started"
+            "{CHANGED} since the download started"
         );
         Ok(())
     }
@@ -280,7 +283,8 @@ fn group_name(name: &str) -> &str {
     }
 }
 
-fn free_space(dir: &Path) -> Option<u64> {
+/// Bytes free where `dir` is.
+pub fn free_space(dir: &Path) -> Option<u64> {
     let out = Command::new("df")
         .args(["--output=avail", "-B1", "--"])
         .arg(dir)
@@ -298,6 +302,8 @@ fn free_space(dir: &Path) -> Option<u64> {
 pub struct Queue {
     db: Connection,
     data_dir: PathBuf,
+    /// Passwords typed for a group, never written to disk.
+    passwords: Arc<Mutex<HashMap<PathBuf, String>>>,
 }
 
 impl Queue {
@@ -315,14 +321,50 @@ impl Queue {
         Ok(Self {
             db,
             data_dir: data_dir.to_owned(),
+            passwords: Arc::default(),
         })
+    }
+
+    /// Another connection to the same queue, for another thread.
+    pub fn reopen(&self) -> Result<Self> {
+        Ok(Self {
+            passwords: self.passwords.clone(),
+            ..Self::open(&self.data_dir)?
+        })
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        let value = "SELECT value FROM settings WHERE key = ?1";
+        Ok(self
+            .db
+            .query_row(value, [key], |row| row.get(0))
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            [key, value],
+        )?;
+        Ok(())
+    }
+
+    /// Where new downloads go: the `folder` setting, or a folder next to the queue.
+    pub fn folder(&self) -> Result<PathBuf> {
+        let chosen = self.setting("folder")?.map(PathBuf::from);
+        Ok(chosen.unwrap_or_else(|| self.data_dir.join("downloads")))
+    }
+
+    fn max_downloads(&self) -> Result<usize> {
+        let chosen = self.setting("downloads")?.and_then(|n| n.parse().ok());
+        Ok(chosen.unwrap_or(DOWNLOADS).clamp(1, 5))
     }
 
     /// Adds the files of a link.
     pub fn add(&mut self, files: &[RemoteFile], dir: Option<&Path>) -> Result<Added> {
         let dir = match dir {
             Some(dir) => std::path::absolute(dir)?,
-            None => self.data_dir.join("downloads"),
+            None => self.folder()?,
         };
         let tx = self
             .db
@@ -416,9 +458,28 @@ impl Queue {
         Ok(count)
     }
 
-    /// Removes a queued file by id.
-    pub fn remove_file(&self, id: i64) -> Result<()> {
-        self.db.execute("DELETE FROM files WHERE id = ?1", [id])?;
+    /// Forgets a group and its files, which stay on disk. A download in progress is cancelled.
+    pub fn remove(&self, dir: &Path) -> Result<()> {
+        let dir = dir.to_string_lossy();
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute("DELETE FROM files WHERE dir = ?1", [&dir])?;
+        forget_group(&tx, &dir)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Deletes failed downloads that cannot be resumed, so that a retry starts them over.
+    pub fn discard_broken(&self) -> Result<()> {
+        for file in self.select("WHERE state = 'error'")? {
+            let hopeless = [CHANGED, "does not support resuming"];
+            let message = file.message.as_deref().unwrap_or_default();
+            if hopeless.iter().any(|text| message.contains(text)) || file.without_control() {
+                for path in file.on_disk() {
+                    fs::remove_file(&path)
+                        .with_context(|| format!("could not delete {}", path.display()))?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -448,17 +509,17 @@ impl Queue {
 
         let downloaded = AtomicBool::new(false);
         let (sender, receiver) = mpsc::channel::<Group>();
-        let data_dir = &self.data_dir;
+        let other = self.reopen()?;
         let mut groups = Summary::default();
         let mut summary = thread::scope(|scope| {
             // Extracting takes minutes: it goes on its own thread, with its own connection.
-            let worker = scope.spawn(|| {
-                let sender = sender;
-                Queue::open(data_dir)?.process_groups(&downloaded, stop, &mut |group| {
+            let downloaded = &downloaded;
+            let worker = scope.spawn(move || {
+                other.process_groups(downloaded, stop, &mut |group| {
                     let _ = sender.send(group.clone());
                 })
             });
-            let finish = SetOnDrop(&downloaded);
+            let finish = SetOnDrop(downloaded);
             let mut show = |event: Option<Event>| {
                 for group in receiver.try_iter() {
                     groups.count(&group);
@@ -468,7 +529,27 @@ impl Queue {
                     on_event(event);
                 }
             };
-            let result = self.download_files(stop, |event| show(Some(event)));
+            let mut total = Summary::default();
+            let result = loop {
+                match self.download_files(stop, |event| show(Some(event))) {
+                    Ok(part) => {
+                        total.done += part.done;
+                        total.failed += part.failed;
+                        total.offline = part.offline;
+                    }
+                    Err(err) => break Err(err),
+                }
+                let go_on = || !stop.load(Ordering::Relaxed) && !worker.is_finished();
+                let pending = || Ok::<_, anyhow::Error>(self.next(&HashSet::new())?.is_some());
+                // More files may be added while a game is being extracted.
+                while go_on() && !total.offline && !pending()? && self.has_groups_left()? {
+                    show(None);
+                    thread::sleep(Duration::from_millis(100));
+                }
+                if !go_on() || total.offline || !pending()? {
+                    break Ok(total);
+                }
+            };
             drop(finish);
             while !worker.is_finished() {
                 show(None);
@@ -493,7 +574,7 @@ impl Queue {
         if self.next(&HashSet::new())?.is_none() {
             return Ok(Summary::default());
         }
-        let aria2 = Aria2::start(MAX_DOWNLOADS as u32)?;
+        let aria2 = Aria2::start(self.max_downloads()? as u32)?;
         let result = self.run(&aria2, TICK, stop, on_event);
         // Close aria2 first, so that what is left on disk is final.
         drop(aria2);
@@ -528,6 +609,7 @@ impl Queue {
         on_event: &mut impl FnMut(Event),
         summary: &mut Summary,
     ) -> Result<()> {
+        let max_downloads = self.max_downloads()?;
         let mut active = Vec::<Active>::new();
         let mut silence = 0;
         // Hosts that did not answer: their files wait until the others are finished.
@@ -537,6 +619,10 @@ impl Queue {
         loop {
             let mut silent = false;
             for mut item in mem::take(&mut active) {
+                if !self.is_queued(&item.file)? {
+                    let _ = backend.remove(&item.gid);
+                    continue;
+                }
                 item.status = match backend.status(&item.gid) {
                     Ok(status) => status,
                     Err(_) if silence < MAX_SILENCE && backend.alive() => {
@@ -603,7 +689,7 @@ impl Queue {
             }
             silence = if silent { silence + 1 } else { 0 };
 
-            while !silent && active.len() < MAX_DOWNLOADS && !stop.load(Ordering::Relaxed) {
+            while !silent && active.len() < max_downloads && !stop.load(Ordering::Relaxed) {
                 let Some(mut file) = self.next(&unreachable)? else {
                     break;
                 };
@@ -685,6 +771,18 @@ impl Queue {
         Ok(())
     }
 
+    /// Whether `download` has something to do.
+    pub fn has_work(&self) -> Result<bool> {
+        let query = "SELECT EXISTS (SELECT 1 FROM files WHERE state IN ('pending', 'downloading'))";
+        Ok(self.db.query_row(query, [], |row| row.get(0))? || self.has_groups_left()?)
+    }
+
+    /// False once it is removed from the queue.
+    fn is_queued(&self, file: &File) -> Result<bool> {
+        let query = "SELECT EXISTS (SELECT 1 FROM files WHERE id = ?1)";
+        Ok(self.db.query_row(query, [file.id], |row| row.get(0))?)
+    }
+
     /// The first pending file whose host is not in `skip`.
     fn next(&self, skip: &HashSet<String>) -> Result<Option<File>> {
         let files = self.select("WHERE state = 'pending'")?;
@@ -704,31 +802,17 @@ impl Queue {
     fn recover(&self) -> Result<usize> {
         let mut done = 0;
         for file in self.select("WHERE state = 'downloading'")? {
-            // Without a hash we cannot verify the content, so we do not mark as done.
-            // Only aria2c reporting Complete can mark as done (via run_loop).
-            let finished = file.hash().is_some()
+            // Without a hash, aria2 rejects a finished file. With one, it is verified on resume.
+            // `missing` rules out files with the final length but with gaps.
+            let finished = file.hash().is_none()
                 && file.size.is_some()
                 && file.without_control()
                 && file.missing() == 0
-                && check_size(&file).is_ok()
-                && self.verify_hash(&file)?;
+                && check_size(&file).is_ok();
             self.set_state(&file, if finished { "done" } else { "pending" }, None)?;
             done += usize::from(finished);
         }
         Ok(done)
-    }
-
-    /// Verifies the file on disk against its stored hash (SHA-1 or SHA-256).
-    fn verify_hash(&self, file: &File) -> Result<bool> {
-        let Some(hash) = file.hash() else { return Ok(false) };
-        let data = fs::read(file.path())
-            .with_context(|| format!("could not read {}", file.path().display()))?;
-        let actual = match hash.len() {
-            64 => format!("{:x}", Sha256::digest(&data)),
-            40 => format!("{:x}", Sha1::digest(&data)),
-            _ => return Ok(false),
-        };
-        Ok(actual.eq_ignore_ascii_case(hash))
     }
 
     fn start(&self, backend: &impl Backend, file: &mut File, active: &[Active]) -> Result<String> {
@@ -770,6 +854,10 @@ fn create_tables(db: &mut Connection) -> Result<()> {
         found < SCHEMA_VERSION,
         "the queue was made by a newer version of Polaris"
     );
+    if found == 2 {
+        // The steps a group may be at are part of the table.
+        tx.execute_batch("ALTER TABLE groups RENAME TO old_groups")?;
+    }
     if found < 1 {
         tx.execute_batch(&format!(
             "CREATE TABLE files (
@@ -793,12 +881,12 @@ fn create_tables(db: &mut Connection) -> Result<()> {
         "CREATE TABLE groups (
             dir TEXT PRIMARY KEY,
             output TEXT NOT NULL,
-            step TEXT NOT NULL DEFAULT 'extract' CHECK (step IN ('extract', 'detect')),
+            step TEXT NOT NULL DEFAULT 'extract' CHECK (step IN ('extract', 'detect', 'convert')),
             state TEXT NOT NULL DEFAULT 'pending'
                 CHECK (state IN ('pending', 'working', 'done', 'error', 'password needed')),
             message TEXT
         ) STRICT;
-        CREATE TABLE games (
+        CREATE TABLE IF NOT EXISTS games (
             dir TEXT NOT NULL,
             path BLOB NOT NULL,
             kind TEXT NOT NULL,
@@ -806,8 +894,16 @@ fn create_tables(db: &mut Connection) -> Result<()> {
             title_id INTEGER NOT NULL,
             media_id INTEGER NOT NULL
         ) STRICT;
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
         PRAGMA user_version = {SCHEMA_VERSION};"
     ))?;
+    if found == 2 {
+        tx.execute_batch(
+            "INSERT INTO groups (dir, output, step, state, message)
+                 SELECT dir, output, step, state, message FROM old_groups ORDER BY rowid;
+             DROP TABLE old_groups",
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }

@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- The window follows the queue: progress, speed and errors appear on their own, and pasting links no longer freezes it.
+- Copy to USB works. It used to look for a file named after the game and never found it. It now shows progress, can be cancelled, and resumes.
+- Remove takes out the ticked download, not another one, and cancels it if it is running.
+- Pause can be undone, and Retry actually downloads again, even when the server cannot resume.
+- ISO conversion failures are reported, and the converted game replaces the ISO in the list.
+- `recover()` is back to its earlier check. The 0.2.0 version read whole files into memory and left finished downloads without a hash stuck in an error.
+- The help of `polaris` lists the commands that exist.
+
+### Added
+- Password field for protected archives; the password is never stored.
+- Settings that are saved: download folder, simultaneous downloads, and ISO as GOD or as a folder.
+- Covers from an image of yours, copied to `Caratulas` on the drive.
+- Drives can be mounted and ejected from the window.
+
+### Removed
+- Placeholder covers, which were written next to the downloaded game.
+
 ## [0.2.0] — 2026-12-26
 
 ### Fixed
@@ -50,4 +70,4 @@
 - **UI theme**: toned down the bright lime green accent to a more sober dark-green/gray palette (`#7a9a6e` accent, `#0c140e` window, etc.) so the interface is less overwhelming.
 - **Workspace version**: bumped to `0.1.1`.
 
-[0.1.1]: https://github.com/galonso/forja360/compare/v0.1.0...v0.1.1
+[0.1.1]: https://github.com/gabialonso/polaris360/compare/v0.1.0...v0.1.1

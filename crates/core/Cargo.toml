@@ -7,12 +7,8 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-sha1.workspace = true
-sha2.workspace = true
-image.workspace = true
 polaris-download = { path = "../download" }
 polaris-extract = { path = "../extract" }
 polaris-resolvers = { path = "../resolvers" }
 polaris-xbox = { path = "../xbox" }
-polaris-aurora = { path = "../aurora" }
 rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }

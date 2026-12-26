@@ -1,9 +1,22 @@
 use crate::{Column, Filter, Page, State};
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeSet, HashMap},
+    path::PathBuf,
+};
 
 /// One game, as the window needs it.
 #[derive(Clone, Default)]
 pub struct Game {
+    /// Same game after the list is read again.
+    pub key: String,
+    /// Folder of its download.
+    pub dir: PathBuf,
+    pub path: PathBuf,
+    /// Needs a password.
+    pub locked: bool,
+    /// The engine's own words when something fails.
+    pub message: String,
     pub name: String,
     pub title_id: String,
     /// GB, for display only.
@@ -13,9 +26,9 @@ pub struct Game {
     pub progress: f32,
     pub state: State,
     pub status: String,
-    pub speed: &'static str,
-    pub time_left: &'static str,
-    pub source: &'static str,
+    pub speed: String,
+    pub time_left: String,
+    pub source: String,
     pub in_queue: bool,
     pub in_library: bool,
     pub on_usb: bool,
@@ -70,16 +83,21 @@ impl Table {
         self.refresh();
     }
 
-    /// Replaces the whole game list and refreshes the view.
+    /// Replaces the whole list, keeping ticks and current games where they were.
     pub fn set_games(&mut self, games: Vec<Game>) {
-        self.games = games;
-        self.ticked.clear();
-        self.open(self.page);
-    }
-
-    /// Clears all ticks.
-    pub fn untick_all(&mut self) {
-        self.ticked.clear();
+        let new: HashMap<_, _> = games
+            .iter()
+            .zip(0..)
+            .map(|(g, i)| (g.key.clone(), i))
+            .collect();
+        let old = std::mem::replace(&mut self.games, games);
+        let moved = |i: usize| new.get(&old[i].key).copied();
+        self.ticked = self.ticked.iter().filter_map(|&i| moved(i)).collect();
+        for view in &mut self.views {
+            view.current = view.current.and_then(moved);
+            view.anchor = view.anchor.and_then(moved);
+        }
+        self.refresh();
     }
 
     pub fn search(&mut self, text: &str) {
@@ -332,6 +350,23 @@ mod tests {
         assert_eq!((t.rows.clone(), t.ticked_here()), (vec![3, 0], 2));
         assert_eq!(t.to_copy().map(|g| g.size).sum::<f32>(), 4.0);
         assert_eq!(t.count(Page::Library, Filter::NotOnUsb), 1);
+    }
+
+    #[test]
+    fn reading_the_list_again_keeps_the_selection() {
+        let mut t = table();
+        for g in &mut t.games {
+            g.key = g.name.clone();
+        }
+        t.click(2, true, false);
+        let mut games = t.games.clone();
+        games.remove(0);
+        games.push(game("new", 9.0, State::Waiting));
+        t.set_games(games);
+        assert_eq!((ticked(&t), t.current()), (vec![1], Some(1)));
+        assert_eq!(t.games[1].name, "charlie");
+        t.set_games(vec![]);
+        assert_eq!((t.ticked.len(), t.current()), (0, None));
     }
 
     #[test]

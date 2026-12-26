@@ -47,6 +47,8 @@ export component Settings {
     in-out property <Options> options;
     property <bool> advanced;
     callback change-folder;
+    callback open-folder;
+    callback save;
 
     VerticalLayout {
         alignment: start;
@@ -54,15 +56,9 @@ export component Settings {
         Panel {
             VerticalLayout {
                 Option {
-                    label: "Idioma";
-                    note: "Más idiomas llegarán más adelante";
-                    Label { text: "Español"; font-weight: 600; }
-                }
-                Rectangle { height: 1px; background: Theme.line; }
-                Option {
                     label: "Carpeta de descarga";
                     note: root.folder;
-                    Button { label: "Cambiar"; clicked => { root.change-folder(); } }
+                    HorizontalLayout { spacing: 10px; Button { label: "Abrir"; clicked => { root.open-folder(); } } Button { label: "Cambiar"; clicked => { root.change-folder(); } } }
                 }
             }
         }
@@ -94,19 +90,19 @@ export component Settings {
                             label: "Descargas simultáneas";
                             note: "Cuántos archivos se descargan a la vez";
                             HorizontalLayout {
-                                Button { label: "-"; width: 40px; active: root.options.downloads > 1; accessible-label: "Menos descargas"; clicked => { root.options.downloads -= 1; } }
+                                Button { label: "-"; width: 40px; active: root.options.downloads > 1; accessible-label: "Menos descargas"; clicked => { root.options.downloads -= 1; root.save(); } }
                                 Label { text: root.options.downloads; width: 52px; horizontal-alignment: center; font-weight: 600; accessible-live-region: polite; }
-                                Button { label: "+"; width: 40px; active: root.options.downloads < 5; accessible-label: "Más descargas"; clicked => { root.options.downloads += 1; } }
+                                Button { label: "+"; width: 40px; active: root.options.downloads < 5; accessible-label: "Más descargas"; clicked => { root.options.downloads += 1; root.save(); } }
                             }
                         }
                         Rectangle { height: 1px; background: Theme.line; }
                         Option {
                             label: "Imágenes ISO";
-                            note: "GOD usa archivos pequeños que caben en cualquier unidad que lea la consola";
+                            note: "GOD va a la carpeta Content del USB; la carpeta del juego va a Games";
                             HorizontalLayout {
                                 spacing: 6px;
-                                Choice { label: "Convertir a GOD"; current: root.options.iso-to-god; clicked => { root.options.iso-to-god = true; } }
-                                Choice { label: "Mantener carpeta XEX"; current: !root.options.iso-to-god; clicked => { root.options.iso-to-god = false; } }
+                                Choice { label: "Convertir a GOD"; current: root.options.iso-to-god; clicked => { root.options.iso-to-god = true; root.save(); } }
+                                Choice { label: "Dejar como carpeta"; current: !root.options.iso-to-god; clicked => { root.options.iso-to-god = false; root.save(); } }
                             }
                         }
                     }

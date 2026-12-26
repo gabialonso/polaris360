@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-# Never called: turns on the WebP decoder of the crate Slint already uses.
+# WebP is for the demo pictures, which Slint decodes.
 image = { workspace = true, features = ["webp"] }
 # winit covers Wayland and X11; FemtoVG draws on the GPU with plain OpenGL and builds without Skia.
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
@@ -23,12 +23,12 @@ i-slint-backend-winit = { version = "1.19.1", default-features = false, features
 polaris-core = { path = "../core" }
 polaris-resolvers = { path = "../resolvers" }
 polaris-usb = { path = "../usb" }
-polaris-xbox = { path = "../xbox" }
 polaris-aurora = { path = "../aurora" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Never called: loads fontconfig at run time, so its development package is not needed to build.
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+url = "2"
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [build-dependencies]

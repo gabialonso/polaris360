@@ -1,154 +1,500 @@
-//! Bridge between the Slint window and the Polaris core.
-//! Holds the open queue, resolves links, downloads, and turns core events
-//! into UI updates through an event channel drained by the window loop.
+//! Runs the slow work on its own threads. The window only reads `Live` and the queue.
 
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
-use std::thread;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
-use anyhow::Result;
-use polaris_core::{Group, Queue};
-use polaris_resolvers::list;
-use slint::Weak;
+use anyhow::{Context, Result, bail};
+use polaris_core::{Event, Queue, destinations, is_on};
+use polaris_usb::Drive;
 
-use crate::{App, Screen, table::Table};
+use crate::{games::friendly, portal, table::Game};
 
-/// Holds the connection between the window and the core.
+const FULL_COVER: (u32, u32) = (900, 600);
+/// Where the front starts in a full cover: the back and the spine come first.
+const FRONT: u32 = 475;
+
+#[derive(Default)]
+pub struct Live {
+    /// Bytes downloaded and speed, by file.
+    pub active: HashMap<i64, (u64, u64)>,
+    /// Links being looked up.
+    pub looking_up: usize,
+    /// For the user, and whether it is bad news.
+    pub notice: Option<(String, bool)>,
+    pub drives: Vec<Drive>,
+    pub found: HashMap<PathBuf, Found>,
+    /// Games already on the chosen drive.
+    pub on_usb: HashSet<PathBuf>,
+    /// Where the chosen drive is mounted.
+    pub chosen: Option<PathBuf>,
+    /// Free where the downloads go.
+    pub disk_free: Option<u64>,
+    /// Progress from 0 to 1 and what is being done.
+    pub copying: Option<(f32, String)>,
+    /// Goes up when what is on the drive or the covers may have changed.
+    pub changes: usize,
+}
+
+pub struct Found {
+    pub size: u64,
+    /// The console can run it.
+    pub usable: bool,
+}
+
+type Shared = Arc<Mutex<Live>>;
+
+fn lock(live: &Shared) -> MutexGuard<'_, Live> {
+    live.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn say(live: &Shared, text: impl Into<String>, bad: bool) {
+    lock(live).notice = Some((text.into(), bad));
+}
+
 pub struct Engine {
     pub queue: Queue,
-    pub stop: Arc<AtomicBool>,
-    /// Groups coming from the download thread.
-    pub rx: mpsc::Receiver<Group>,
-    tx: mpsc::Sender<Group>,
+    live: Shared,
+    data_dir: PathBuf,
+    pub paused: bool,
+    stop: Arc<AtomicBool>,
+    download: Option<JoinHandle<Result<()>>>,
+    cancel: Arc<AtomicBool>,
+    copy: Option<JoinHandle<()>>,
 }
 
 impl Engine {
-    /// Opens the queue and returns an engine not yet bound to a window.
-    pub fn open() -> Result<Self> {
-        let queue = Queue::open(&polaris_core::data_dir()?)?;
-        let (tx, rx) = mpsc::channel();
+    pub fn open(data_dir: PathBuf) -> Result<Self> {
+        let queue = Queue::open(&data_dir)?;
+        let live = Shared::default();
+        let (other, shared) = (queue.reopen()?, live.clone());
+        thread::spawn(move || watch(&other, &shared));
         Ok(Self {
             queue,
-            stop: Arc::new(AtomicBool::new(false)),
-            rx,
-            tx,
+            live,
+            data_dir,
+            paused: false,
+            stop: Arc::default(),
+            download: None,
+            cancel: Arc::default(),
+            copy: None,
         })
     }
 
-    /// Resolves pasted links and adds them to the queue. Returns how many were added or requeued.
-    pub fn add_links(&mut self, links: &[String]) -> Result<usize> {
-        let mut total_added = 0usize;
-        for link in links {
-            let files = list(link)?;
-            let added = self.queue.add(&files, None)?;
-            total_added += added.new + added.requeued;
+    pub fn live(&self) -> MutexGuard<'_, Live> {
+        lock(&self.live)
+    }
+
+    pub fn say(&self, text: impl Into<String>, bad: bool) {
+        say(&self.live, text, bad);
+    }
+
+    /// Keeps the queue moving: whatever is pending is downloaded, extracted and converted.
+    pub fn tick(&mut self) -> Result<()> {
+        if let Some(thread) = self.download.take_if(|thread| thread.is_finished()) {
+            self.live().active.clear();
+            let result = thread.join();
+            if let Err(err) = result.unwrap_or_else(|_| bail!("the download thread crashed")) {
+                // Trying again right away would fail the same way.
+                self.paused = true;
+                self.say(friendly(&format!("{err:#}")), true);
+            }
         }
-        Ok(total_added)
-    }
-
-    /// Puts every failed file and group back in the queue.
-    pub fn retry_failed(&self) -> Result<usize> {
-        self.queue.retry_failed()
-    }
-
-    /// Stops any in-progress download loop.
-    pub fn pause(&self) -> Result<()> {
-        self.stop.store(true, Ordering::Relaxed);
+        if !self.paused && self.download.is_none() && self.queue.has_work()? {
+            self.stop = Arc::default();
+            let (queue, live, stop) = (self.queue.reopen()?, self.live.clone(), self.stop.clone());
+            self.download = Some(thread::spawn(move || {
+                queue.download(&stop, |event| match event {
+                    Event::Progress(active) => {
+                        let status = |item: &polaris_core::Active| {
+                            (item.file.id, (item.status.done, item.status.speed))
+                        };
+                        lock(&live).active = active.iter().map(status).collect();
+                    }
+                    Event::Done(file) | Event::Failed(file, _) => {
+                        lock(&live).active.remove(&file.id);
+                    }
+                    _ => {}
+                })?;
+                Ok(())
+            }));
+        }
         Ok(())
     }
 
-    /// Removes the selected (ticked) queue files.
-    pub fn remove_selected(&mut self, table: &mut Table) -> Result<usize> {
-        let ticked: Vec<usize> = table.ticked.iter().copied().collect();
-        let mut removed = 0usize;
-        for idx in ticked {
-            let game_idx = table.rows[idx];
-            let game = &table.games[game_idx];
-            // Find the matching file by name in the queue.
-            if let Some(file) = self.queue.list()?.iter().find(|f| f.name == game.name) {
-                self.queue.remove_file(file.id)?;
-                removed += 1;
-            }
-        }
-        table.untick_all();
-        Ok(removed)
+    pub fn pause(&mut self) {
+        self.paused = true;
+        self.stop.store(true, Ordering::Relaxed);
     }
 
-    /// Copies the ticked library games to the first available FAT32 USB drive.
-    pub fn copy_to_usb(&mut self, table: &mut Table) -> Result<usize> {
-        use polaris_usb::{drives, copy};
-        let ticked: Vec<usize> = table.ticked.iter().copied().collect();
-        if ticked.is_empty() {
-            return Ok(0);
+    /// Looks the links up without blocking the window, and queues what they hold.
+    pub fn add_links(&mut self, text: &str) -> Result<()> {
+        let links = links(text);
+        if links.is_empty() {
+            self.say(
+                "Eso no parece un enlace. Copiá la dirección que empieza con https://",
+                true,
+            );
+            return Ok(());
         }
-        let drive_list = drives()?;
-        let drive = drive_list.into_iter().find(|d| d.fs == "FAT32")
-            .ok_or_else(|| anyhow::anyhow!("no FAT32 USB drive found"))?;
-        let mount = drive.mount.as_deref().unwrap_or(std::path::Path::new(""));
-        let mut copied = 0usize;
-        let mut progress = |_p: polaris_usb::Progress| true;
-        for idx in ticked {
-            let game_idx = table.rows[idx];
-            let game = &table.games[game_idx];
-            if game.on_usb {
-                continue;
-            }
-            let src = std::path::Path::new(&game.name);
-            if !src.exists() {
-                continue;
-            }
-            let dest = mount.join(&game.name);
-            copy(src, &drive, &dest, &mut progress)?;
-            copied += 1;
-        }
-        table.untick_all();
-        Ok(copied)
-    }
-
-    /// Drains the group channel and refreshes the screen. Returns true if anything changed.
-    pub fn process_events(&mut self, screen: &mut Screen, app: &App) -> bool {
-        let mut changed = false;
-        while let Ok(group) = self.rx.try_recv() {
-            changed = true;
-            screen.table_changed(&group);
-        }
-        if changed {
-            // Re-read the full queue state so UI reflects any group step/state change.
-            let _ = self.refresh_screen(screen, app);
-        }
-        changed
-    }
-
-    /// Runs the download loop on its own thread, sending group events into the channel.
-    pub fn download(&self, _app: Weak<App>) -> Result<()> {
-        let stop = self.stop.clone();
-        let tx = self.tx.clone();
-        let data_dir = polaris_core::data_dir()?;
-        thread::spawn(move || -> Result<()> {
-            let queue = Queue::open(&data_dir)?;
-            queue.download(&stop, |event| {
-                if let polaris_core::Event::Group(g) = event {
-                    let _ = tx.send(g.clone());
+        self.paused = false;
+        self.live().looking_up += links.len();
+        let (mut queue, live) = (self.queue.reopen()?, self.live.clone());
+        thread::spawn(move || {
+            let (mut new, mut known, mut errors) = (0, 0, Vec::new());
+            for link in &links {
+                match polaris_resolvers::list(link).and_then(|files| {
+                    let added = queue.add(&files, None)?;
+                    Ok((added.new + added.requeued, files.len()))
+                }) {
+                    Ok((added, total)) => {
+                        new += added;
+                        known += total - added;
+                    }
+                    Err(err) => errors.push(friendly(&format!("{err:#}"))),
                 }
-            })?;
-            Ok(())
+                lock(&live).looking_up -= 1;
+            }
+            if let Some(error) = errors.first() {
+                let count = if links.len() > 1 {
+                    format!(" ({} de {} enlaces)", errors.len(), links.len())
+                } else {
+                    String::new()
+                };
+                say(&live, format!("{error}{count}"), true);
+            } else if new == 0 && known > 0 {
+                say(&live, "Eso ya estaba en la lista", false);
+            }
         });
         Ok(())
     }
 
-    /// Reads the current queue state into the screen's table.
-    pub fn refresh_screen(&self, screen: &mut Screen, app: &App) -> Result<()> {
-        let files = self.queue.list()?;
-        let groups = self.queue.groups()?;
-        screen.set_queue(files, groups);
-        screen.show(app);
+    pub fn retry(&mut self) -> Result<()> {
+        self.queue.discard_broken()?;
+        self.queue.retry_failed()?;
+        self.paused = false;
         Ok(())
+    }
+
+    pub fn copying(&self) -> bool {
+        self.copy.as_ref().is_some_and(|copy| !copy.is_finished())
+    }
+
+    pub fn cancel_copy(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    pub fn copy(&mut self, games: &[&Game], drive: Drive) -> Result<()> {
+        if self.copying() || games.is_empty() {
+            return Ok(());
+        }
+        let mut jobs = Vec::new();
+        for group in self.queue.groups()? {
+            for game in &group.games {
+                if games.iter().any(|row| row.path == game.path) {
+                    let mut parts = destinations(game, &group.name())?;
+                    let cover = cover_asset(&self.data_dir, game.title_id);
+                    if cover.exists() {
+                        parts.push((cover, polaris_core::cover_destination(game, &group.name())));
+                    }
+                    jobs.push((game.name.clone().unwrap_or_else(|| group.name()), parts));
+                }
+            }
+        }
+        self.cancel = Arc::default();
+        let (live, cancel) = (self.live.clone(), self.cancel.clone());
+        // Before the thread starts, so that the window never sees it halfway.
+        self.live().copying = Some((0.0, "Preparando la copia".into()));
+        self.copy = Some(thread::spawn(move || {
+            let sizes = jobs
+                .iter()
+                .flat_map(|(_, parts)| parts)
+                .map(|(from, _)| size(from));
+            let total = sizes.sum::<u64>().max(1);
+            let (mut before, mut copied) = (0, 0);
+            let mut result = Ok(());
+            'jobs: for (name, parts) in &jobs {
+                for (from, to) in parts {
+                    let mut size = 0;
+                    result = polaris_usb::copy(from, &drive, to, &mut |progress| {
+                        size = progress.total;
+                        let part = (before + progress.done) as f32 / total as f32;
+                        let doing = if progress.verifying {
+                            "Verificando"
+                        } else {
+                            "Copiando"
+                        };
+                        lock(&live).copying = Some((part, format!("{doing} {name}")));
+                        !cancel.load(Ordering::Relaxed)
+                    })
+                    .map_err(|err| (name, err));
+                    if result.is_err() {
+                        break 'jobs;
+                    }
+                    before += size;
+                }
+                copied += 1;
+            }
+            let mut live = lock(&live);
+            live.copying = None;
+            live.changes += 1;
+            live.notice = Some(match result {
+                Ok(()) if copied == 1 => ("Listo: 1 juego copiado y verificado".into(), false),
+                Ok(()) => (
+                    format!("Listo: {copied} juegos copiados y verificados"),
+                    false,
+                ),
+                Err((name, err)) => (format!("{name}: {}", friendly(&format!("{err:#}"))), true),
+            });
+        }));
+        Ok(())
+    }
+
+    pub fn mount(&self, drive: Drive) {
+        let live = self.live.clone();
+        thread::spawn(move || {
+            if polaris_usb::mount(&drive).is_err() {
+                say(
+                    &live,
+                    "No se pudo abrir el USB. Abrilo desde el administrador de archivos",
+                    true,
+                );
+            }
+        });
+    }
+
+    pub fn eject(&self, drive: Drive) {
+        let live = self.live.clone();
+        thread::spawn(move || match polaris_usb::eject(&drive) {
+            Ok(()) => say(&live, "Ya podés sacar el USB", false),
+            Err(_) => say(
+                &live,
+                "No se pudo expulsar: otro programa está usando el USB",
+                true,
+            ),
+        });
+    }
+
+    pub fn choose_folder(&self) -> Result<()> {
+        let (queue, live) = (self.queue.reopen()?, self.live.clone());
+        thread::spawn(move || {
+            let save = |folder: Option<PathBuf>| {
+                let Some(folder) = folder else { return Ok(()) };
+                let text = folder.to_str().context("the folder must be UTF-8")?;
+                queue.set_setting("folder", text)
+            };
+            if portal::pick("Carpeta de descarga", true)
+                .and_then(save)
+                .is_err()
+            {
+                say(&live, "No se pudo cambiar la carpeta", true);
+            }
+        });
+        Ok(())
+    }
+
+    /// Asks for an image and makes the cover of a game with it, replacing the previous one.
+    pub fn choose_cover(&self, title_id: u32) {
+        let (dir, live) = (self.data_dir.clone(), self.live.clone());
+        thread::spawn(move || match portal::pick("Imagen de la carátula", false) {
+            Ok(None) => {}
+            Ok(Some(image)) => match make_cover(&dir, title_id, &image) {
+                Ok(()) => lock(&live).changes += 1,
+                Err(_) => say(&live, "Esa imagen no se pudo usar", true),
+            },
+            Err(_) => say(&live, "No se pudo abrir el selector de archivos", true),
+        });
+    }
+
+    pub fn cover_image(&self, title_id: u32) -> PathBuf {
+        let import = format!("User/Import/{title_id:08X}/cover.png");
+        cover_dir(&self.data_dir, title_id).join(import)
+    }
+
+    /// Stops everything, giving it a moment to save its progress and close its helpers.
+    pub fn close(&mut self) {
+        self.pause();
+        self.cancel_copy();
+        let limit = Instant::now() + Duration::from_secs(5);
+        let busy = |engine: &Self| {
+            let download = engine.download.as_ref();
+            engine.copying() || download.is_some_and(|thread| !thread.is_finished())
+        };
+        while busy(self) && Instant::now() < limit {
+            thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
-impl Drop for Engine {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+/// Watches the drives and measures the games, which is too slow for the window.
+fn watch(queue: &Queue, live: &Shared) {
+    let mut seen = None;
+    loop {
+        let drives = polaris_usb::drives().unwrap_or_default();
+        let groups = queue.groups().unwrap_or_default();
+        let (chosen, changes) = {
+            let live = lock(live);
+            (live.chosen.clone(), live.changes)
+        };
+        let paths: Vec<_> = groups
+            .iter()
+            .flat_map(|g| &g.games)
+            .map(|g| g.path.clone())
+            .collect();
+        let now = Some((chosen.clone(), changes, paths));
+        if now != seen {
+            for group in &groups {
+                for game in &group.games {
+                    let parts = destinations(game, &group.name());
+                    if !lock(live).found.contains_key(&game.path) {
+                        let sizes = parts.iter().flatten().map(|(from, _)| size(from));
+                        let found = Found {
+                            size: sizes.sum(),
+                            usable: parts.is_ok(),
+                        };
+                        lock(live).found.insert(game.path.clone(), found);
+                    }
+                    let on_usb = match (&parts, &chosen) {
+                        (Ok(parts), Some(root)) => is_on(parts, root),
+                        _ => false,
+                    };
+                    let mut live = lock(live);
+                    if on_usb {
+                        live.on_usb.insert(game.path.clone());
+                    } else {
+                        live.on_usb.remove(&game.path);
+                    }
+                }
+            }
+            seen = now;
+        }
+        let folder = queue.folder().unwrap_or_default();
+        // The folder may not exist until the first download.
+        let disk_free = folder
+            .ancestors()
+            .find(|dir| dir.exists())
+            .and_then(polaris_core::free_space);
+        let mut shared = lock(live);
+        shared.drives = drives;
+        shared.disk_free = disk_free;
+        drop(shared);
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
+fn size(path: &Path) -> u64 {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => {
+            let entries = fs::read_dir(path).into_iter().flatten().flatten();
+            entries.map(|entry| size(&entry.path())).sum()
+        }
+        Ok(meta) => meta.len(),
+        Err(_) => 0,
+    }
+}
+
+/// The links in a pasted text, which may be a whole message.
+fn links(text: &str) -> Vec<String> {
+    let mut links = Vec::new();
+    for word in text.split(|c: char| c.is_whitespace() || "<>\"".contains(c)) {
+        let word = word.trim_matches(|c| "()[],;".contains(c));
+        let link = if word.starts_with("http://") || word.starts_with("https://") {
+            word.to_owned()
+        } else if word.split_once('/').is_some_and(|(host, _)| {
+            host.contains('.') && !host.starts_with('.') && !host.contains(':')
+        }) {
+            format!("https://{word}")
+        } else {
+            continue;
+        };
+        if !links.contains(&link) {
+            links.push(link);
+        }
+    }
+    links
+}
+
+fn cover_dir(data_dir: &Path, title_id: u32) -> PathBuf {
+    data_dir.join(format!("covers/{title_id:08X}"))
+}
+
+fn cover_asset(data_dir: &Path, title_id: u32) -> PathBuf {
+    cover_dir(data_dir, title_id).join(format!("GC{title_id:08X}.asset"))
+}
+
+fn make_cover(data_dir: &Path, title_id: u32, image: &Path) -> Result<()> {
+    let mut bytes = fs::read(image)?;
+    let front = image::load_from_memory(&bytes)?;
+    if front.width() < front.height() {
+        // Only the front: it goes on its side of a plain full cover.
+        let (width, height) = FULL_COVER;
+        let mut full = image::RgbImage::from_pixel(width, height, image::Rgb([0x13, 0x17, 0x13]));
+        let filter = image::imageops::FilterType::Lanczos3;
+        let front = front.resize_exact(width - FRONT, height, filter).to_rgb8();
+        image::imageops::replace(&mut full, &front, FRONT.into(), 0);
+        bytes.clear();
+        full.write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )?;
+    }
+    let dir = cover_dir(data_dir, title_id);
+    let new = dir.with_extension("new");
+    if new.exists() {
+        fs::remove_dir_all(&new)?;
+    }
+    polaris_aurora::make_cover(&bytes, title_id, &new)?;
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+    fs::rename(new, dir)?;
+    Ok(())
+}
+
+/// The front of a full cover, small enough for a list.
+pub fn thumbnail(cover: &Path) -> Option<slint::Image> {
+    // Slint complains on the terminal about a missing file.
+    let cover = image::open(cover).ok()?;
+    let front = cover.crop_imm(FRONT, 0, FULL_COVER.0 - FRONT, FULL_COVER.1);
+    let front = front
+        .resize_exact(56, 78, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    let buffer = slint::SharedPixelBuffer::clone_from_slice(&front, front.width(), front.height());
+    Some(slint::Image::from_rgba8(buffer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_are_found_in_a_message() {
+        let text =
+            "Bajalo (https://a.com/x.rar), o <b.com/y>\nhttps://a.com/x.rar  etc... 1/2 v1.0";
+        assert_eq!(links(text), ["https://a.com/x.rar", "https://b.com/y"]);
+        assert!(links("hola, C:/juegos y ../x").is_empty());
+    }
+
+    #[test]
+    fn a_front_becomes_a_full_cover_and_can_be_replaced() {
+        let dir = std::env::temp_dir().join(format!("polaris-cover-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let front = dir.join("front.png");
+        for color in [[200, 0, 0], [0, 200, 0]] {
+            image::RgbImage::from_pixel(30, 40, image::Rgb(color))
+                .save(&front)
+                .unwrap();
+            make_cover(&dir, 0xFFED_0001, &front).unwrap();
+            assert!(cover_asset(&dir, 0xFFED_0001).exists());
+            let cover = cover_dir(&dir, 0xFFED_0001).join("User/Import/FFED0001/cover.png");
+            let cover = image::open(cover).unwrap().to_rgb8();
+            assert_eq!(cover.get_pixel(700, 300).0, color);
+            assert_eq!(cover.get_pixel(100, 300).0, [0x13, 0x17, 0x13]);
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 }

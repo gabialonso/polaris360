@@ -178,6 +178,13 @@ pub fn copy(
     })
 }
 
+/// Mounts a drive that is plugged in, where the desktop would.
+pub fn mount(drive: &Drive) -> Result<()> {
+    let mut cmd = Command::new("udisksctl");
+    cmd.args(["mount", "--no-user-interaction", "-b", &drive.device]);
+    run(cmd).map(drop)
+}
+
 /// Unmounts the partition and powers off the whole drive.
 pub fn eject(drive: &Drive) -> Result<()> {
     for cmd in eject_commands(&current(drive)?) {
