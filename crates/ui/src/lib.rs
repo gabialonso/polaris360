@@ -23,7 +23,7 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     slint::set_xdg_app_id("polaris360")?;
     let app = App::new()?;
     Theme::get(&app).set_reduce_motion(system_reduces_motion());
-    app.set_folder("Not connected to the engine yet".into());
+    app.set_folder("No conectado al motor aún".into());
 
     let table = if let Some(demo) = demo {
         let mut t = Table::new(demo::games(demo));
@@ -31,8 +31,8 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
         app.set_folder("~/Games".into());
         app.set_drives(model(demo::drives()));
         app.set_drive_index(0);
-        app.set_activity("Downloading at 19.6 MB/s, converting 1 game".into());
-        app.set_disk("212 GB free on this computer".into());
+        app.set_activity("Descargando a 19.6 MB/s, convirtiendo 1 juego".into());
+        app.set_disk("212 GB libres en este equipo".into());
         t
     } else {
         Table::new(Vec::new())
@@ -52,7 +52,7 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
         match Engine::open() {
             Ok(e) => Some(e),
             Err(e) => {
-                app.set_notice(format!("Could not open the queue: {e:#}").into());
+                app.set_notice(format!("No se pudo abrir la cola: {e:#}").into());
                 None
             }
         }
@@ -61,7 +61,7 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     };
     if let Some(engine) = engine.as_ref() {
         if let Err(e) = engine.refresh_screen(&mut screen.borrow_mut(), &app) {
-            app.set_notice(format!("Could not open the queue: {e:#}").into());
+            app.set_notice(format!("No se pudo abrir la cola: {e:#}").into());
         }
     }
 
@@ -100,31 +100,47 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
         let mut screen = screen_for_action.borrow_mut();
         match action {
             Action::AddLinks => {
-                app.set_notice("Paste links in the field above and press Enter.".into());
+                app.set_notice("Pegá los enlaces en el campo de arriba y presioná Enter.".into());
             }
             Action::Pause => {
-                app.set_notice("Pause is not connected yet.".into());
+                if let Some(e) = engine.as_mut() {
+                    match e.pause() {
+                        Ok(()) => app.set_notice("Descargas pausadas.".into()),
+                        Err(e) => app.set_notice(format!("No se pudo pausar: {e:#}").into()),
+                    }
+                }
             }
             Action::Retry => {
                 if let Some(e) = engine.as_mut() {
                     match e.retry_failed() {
-                        Ok(n) => app.set_notice(format!("Queued again: {n}").into()),
-                        Err(e) => app.set_notice(format!("Retry failed: {e:#}").into()),
+                        Ok(n) => app.set_notice(format!("Reencolados: {n}").into()),
+                        Err(e) => app.set_notice(format!("Reintento falló: {e:#}").into()),
                     }
                     let _ = e.refresh_screen(&mut screen, &app);
                 }
             }
             Action::Remove => {
-                app.set_notice("Remove is not connected yet.".into());
+                if let Some(e) = engine.as_mut() {
+                    match e.remove_selected(&mut screen.table) {
+                        Ok(n) => app.set_notice(format!("Eliminados: {n}").into()),
+                        Err(e) => app.set_notice(format!("No se pudo eliminar: {e:#}").into()),
+                    }
+                    let _ = e.refresh_screen(&mut screen, &app);
+                }
             }
             Action::ChangeImage => {
-                app.set_notice("Change image is not connected yet.".into());
+                app.set_notice("Cambiar imagen no está conectado aún.".into());
             }
             Action::Copy => {
-                app.set_notice("Copy to USB is not connected yet.".into());
+                if let Some(e) = engine.as_mut() {
+                    match e.copy_to_usb(&mut screen.table) {
+                        Ok(n) => app.set_notice(format!("Copiando {n} juego(s) a USB…").into()),
+                        Err(e) => app.set_notice(format!("No se pudo copiar: {e:#}").into()),
+                    }
+                }
             }
             Action::ChangeFolder => {
-                app.set_notice("Change folder is not connected yet.".into());
+                app.set_notice("Cambiar carpeta no está conectado aún.".into());
             }
         }
         screen.show(&app);
@@ -147,14 +163,14 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
             Some(e) => {
                 match e.add_links(&links) {
                     Ok(n) => {
-                        app.set_notice(format!("Added {n} file(s). Starting download…").into());
+                        app.set_notice(format!("Se añadieron {n} archivo(s). Iniciando descarga…").into());
                         let _ = e.download(app.as_weak());
                         let _ = e.refresh_screen(&mut screen, &app);
                     }
                     Err(err) => app.set_notice(format!("Error: {err:#}").into()),
                 }
             }
-            None => app.set_notice("Engine not available (demo mode).".into()),
+            None => app.set_notice("Motor no disponible (modo demo).".into()),
         }
         screen.show(&app);
     });
@@ -222,9 +238,7 @@ impl Screen {
         }
         if current.is_some() && current != self.case {
             self.case = current;
-            let case = current.map_or(&[][..], |g| table.games[g].case);
-            let case = Image::load_from_data(case, Some("webp")).unwrap_or_default();
-            // Load the hidden slot, then swap: the window fades between both.
+            let case = current.map_or(slint::Image::default(), |g| table.games[g].case.clone());
             let show_b = !app.get_show_b();
             if show_b { app.set_case_b(case) } else { app.set_case_a(case) }
             app.set_show_b(show_b);
@@ -269,7 +283,7 @@ impl Screen {
                 in_library: false,
                 on_usb: false,
                 thumb: Default::default(),
-                case: &[],
+                case: Default::default(),
             });
         }
 
@@ -299,7 +313,7 @@ impl Screen {
                     in_library: true,
                     on_usb: false,
                     thumb: Default::default(),
-                    case: &[],
+                    case: Default::default(),
                 });
             }
             for game in &group.games {
@@ -321,7 +335,7 @@ impl Screen {
                     step: 6,
                     progress: -1.0,
                     state: State::Ready,
-                    status: "Ready to copy".into(),
+                    status: "Listo para copiar".into(),
                     speed: "",
                     time_left: "",
                     source: "",
@@ -329,7 +343,7 @@ impl Screen {
                     in_library: true,
                     on_usb: false,
                     thumb: Default::default(),
-                    case: &[],
+                    case: Default::default(),
                 });
             }
         }
@@ -346,13 +360,13 @@ impl Screen {
 fn filters(table: &Table) -> Vec<FilterChip> {
     let filters: &[(Filter, &str)] = match table.page {
         Page::Queue => &[
-            (Filter::All, "All"),
-            (Filter::Active, "In progress"),
-            (Filter::Ready, "Ready"),
-            (Filter::Problems, "Problems"),
+            (Filter::All, "Todos"),
+            (Filter::Active, "En progreso"),
+            (Filter::Ready, "Listo"),
+            (Filter::Problems, "Problemas"),
         ],
-        Page::Covers => &[(Filter::All, "All"), (Filter::NoCover, "Missing")],
-        _ => &[(Filter::All, "All"), (Filter::NotOnUsb, "Not on USB")],
+        Page::Covers => &[(Filter::All, "Todos"), (Filter::NoCover, "Faltantes")],
+        _ => &[(Filter::All, "Todos"), (Filter::NotOnUsb, "No en USB")],
     };
     let chip = |&(filter, label): &(Filter, &str)| FilterChip {
         filter,
@@ -362,18 +376,18 @@ fn filters(table: &Table) -> Vec<FilterChip> {
 }
 
 fn status(game: &Game, page: Page, ticked: bool) -> (&str, Tone) {
-    let missing = game.case.is_empty();
+    let missing = game.case == slint::Image::default();
     match page {
         Page::Queue if game.state == State::Failed => (&game.status, Tone::Bad),
         Page::Queue if game.state == State::Ready => (&game.status, Tone::Good),
         Page::Queue => (&game.status, Tone::Plain),
-        Page::Covers if missing => ("Missing", Tone::Bad),
-        Page::Covers => ("Ready", Tone::Plain),
-        _ if game.on_usb => ("On USB", Tone::Plain),
-        Page::Usb if ticked => ("Will be copied", Tone::Good),
-        Page::Library if missing => ("No cover", Tone::Bad),
-        Page::Library => ("Ready to copy", Tone::Plain),
-        _ => ("Not selected", Tone::Plain),
+        Page::Covers if missing => ("Faltante", Tone::Bad),
+        Page::Covers => ("Listo", Tone::Plain),
+        _ if game.on_usb => ("En USB", Tone::Plain),
+        Page::Usb if ticked => ("Se copiará", Tone::Good),
+        Page::Library if missing => ("Sin portada", Tone::Bad),
+        Page::Library => ("Listo para copiar", Tone::Plain),
+        _ => ("No seleccionado", Tone::Plain),
     }
 }
 

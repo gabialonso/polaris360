@@ -9,7 +9,11 @@ macro_rules! art {
                 Some("jpg"),
             )
             .expect("bundled image"),
-            case: include_bytes!(concat!("../../../assets/ui/demo/", $file, ".webp")),
+            case: Image::load_from_data(
+                include_bytes!(concat!("../../../assets/ui/demo/", $file, ".webp")),
+                None,
+            )
+            .expect("bundled image"),
             ..$game
         }
     };

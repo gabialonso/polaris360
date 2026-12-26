@@ -16,6 +16,8 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use polaris_download::{Aria2, State, Status};
 use polaris_resolvers::RemoteFile;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use sha1::{Digest as _, Sha1};
+use sha2::{Digest as _, Sha256};
 
 mod groups;
 pub use groups::{Game, Group, detect, extract};
@@ -35,7 +37,7 @@ const LINK_KEY: &str = "substr(link, 1, instr(link || '#', '#') - 1)";
 /// A file in the queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {
-    id: i64,
+    pub id: i64,
     pub link: String,
     pub name: String,
     pub size: Option<u64>,
@@ -414,6 +416,12 @@ impl Queue {
         Ok(count)
     }
 
+    /// Removes a queued file by id.
+    pub fn remove_file(&self, id: i64) -> Result<()> {
+        self.db.execute("DELETE FROM files WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     /// Two processes working on the same files would break them. Released when closed.
     fn lock(&self) -> Result<fs::File> {
         let lock = fs::File::create(self.data_dir.join("queue.lock"))?;
@@ -696,17 +704,31 @@ impl Queue {
     fn recover(&self) -> Result<usize> {
         let mut done = 0;
         for file in self.select("WHERE state = 'downloading'")? {
-            // Without a hash, aria2 rejects a finished file. With one, it is verified on resume.
-            // `missing` rules out files with the final length but with gaps.
-            let finished = file.hash().is_none()
+            // Without a hash we cannot verify the content, so we do not mark as done.
+            // Only aria2c reporting Complete can mark as done (via run_loop).
+            let finished = file.hash().is_some()
                 && file.size.is_some()
                 && file.without_control()
                 && file.missing() == 0
-                && check_size(&file).is_ok();
+                && check_size(&file).is_ok()
+                && self.verify_hash(&file)?;
             self.set_state(&file, if finished { "done" } else { "pending" }, None)?;
             done += usize::from(finished);
         }
         Ok(done)
+    }
+
+    /// Verifies the file on disk against its stored hash (SHA-1 or SHA-256).
+    fn verify_hash(&self, file: &File) -> Result<bool> {
+        let Some(hash) = file.hash() else { return Ok(false) };
+        let data = fs::read(file.path())
+            .with_context(|| format!("could not read {}", file.path().display()))?;
+        let actual = match hash.len() {
+            64 => format!("{:x}", Sha256::digest(&data)),
+            40 => format!("{:x}", Sha1::digest(&data)),
+            _ => return Ok(false),
+        };
+        Ok(actual.eq_ignore_ascii_case(hash))
     }
 
     fn start(&self, backend: &impl Backend, file: &mut File, active: &[Active]) -> Result<String> {

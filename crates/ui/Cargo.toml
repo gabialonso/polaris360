@@ -22,6 +22,9 @@ winit = { workspace = true }
 i-slint-backend-winit = { version = "1.19.1", default-features = false, features = ["renderer-femtovg", "wayland", "x11"] }
 polaris-core = { path = "../core" }
 polaris-resolvers = { path = "../resolvers" }
+polaris-usb = { path = "../usb" }
+polaris-xbox = { path = "../xbox" }
+polaris-aurora = { path = "../aurora" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Never called: loads fontconfig at run time, so its development package is not needed to build.

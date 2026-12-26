@@ -1,17 +1,33 @@
 # Changelog
 
-## [0.1.3] — 2026-12-26
+## [0.2.0] — 2026-12-26
 
 ### Fixed
-- **Spanish UI**: strings are now hardcoded in Spanish (voseo: `Pegá`, `Elegí`, etc.) directly in the `.slint` files. The Slint bundled-translations mechanism did not work in this version, so translations were removed and replaced with direct Spanish strings.
-- **No more "No default Slint platform" error**: winit backend is explicitly selected with Wayland + X11 support.
+- **Critical: `recover()` marked files as `done` without verifying content** (crates/core/src/lib.rs). Now requires a stored hash (SHA-1/SHA-256) and verifies it against the file on disk before marking complete. Files without a hash stay `pending` and will be re-downloaded. Fixes links that appeared "Done" with no actual content, and Retry re-marking them as Done.
+- **Added `verify_hash()`** to `Queue` — reads the file on disk and compares SHA-1/SHA-256 against the stored hash.
+- **Made `File::id` public** and added `Queue::remove_file()` so the UI can remove queued files.
+- **Spanish UI**: all user-visible strings hardcoded in Spanish (voseo: `Pegá`, `Elegí`, `Marcá`, etc.). The Slint bundled-translations mechanism did not work in this version.
+- **CLI translated to Spanish**: all messages (`Done`, `Error`, `The queue is empty`, `Downloading`, `Extracting`, `Ready`, `USAGE`, etc.) now in Spanish.
+
+### Added
+- **UI actions connected**: `Pause`, `Remove`, `Copy to USB` now do something real instead of "not connected yet" notices.
+- **`table_changed()` actually refreshes the screen** — group events now update the UI table in real time via `refresh_screen()`.
+- **Placeholder cover generation** (crates/core/src/groups.rs): after detection, each detected game gets a placeholder cover image derived from its TitleID, saved via `aurora::make_cover()`.
+- **ISO→GOD conversion connected** (crates/core/src/groups.rs): after detection, ISO games are automatically converted to GOD with `iso_to_god()`.
+- **`case` field changed from `&'static [u8]` to `slint::Image`** — allows dynamic cover images in the UI.
+- **`table::untick_all()`** added for clearing selection after actions.
 
 ### Changed
-- **UI theme**: matches `docs/design.md` exactly — background `#131713`, sidebar `#161a17`, panels `#1c211d`, borders `#2c342e`, text `#eef4e4`, accent lime `#b9ec2c`, errors `#ff8a75`.
-- **Sidebar width**: fixed at 236px (was 248px) per the design.
-- **Workspace version**: bumped to `0.1.3`.
+- **UI theme matches `docs/design.md` exactly**: background `#131713`, sidebar `#161a17`, panels `#1c211d`, borders `#2c342e`, text `#eef4e4`, accent lime `#b9ec2c`, errors `#ff8a75`.
+- **Sidebar width**: fixed at 236px per the design (was 248px).
+- **Workspace version**: bumped to `0.2.0`.
 
-## [0.1.2] — 2026-12-26
+### Dependencies added
+- `sha1`, `sha2` (workspace) — for hash verification in `recover()`.
+- `image` (workspace) — for placeholder cover generation.
+- `polaris-usb`, `polaris-xbox`, `polaris-aurora` — connected to the UI and core flow.
+
+## [0.1.3] — 2026-12-26
 
 ### Fixed
 - **Spanish UI**: removed the forced `LC_ALL=es_ES.UTF-8`/`LANG` override (the `es_ES.UTF-8` locale is not generated on this system, which caused errors). The bundled Spanish translation is now loaded via `slint::select_bundled_translation("es")` alone, which works regardless of system locales.

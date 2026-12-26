@@ -15,8 +15,10 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
+use image::{ImageBuffer, Rgba};
+use polaris_aurora::make_cover;
 use polaris_extract::{ExtractError, is_archive};
-use polaris_xbox::{Detected, Kind};
+use polaris_xbox::{Detected, Kind, iso_to_god};
 use rusqlite::params;
 
 use crate::{Event, Queue, Summary};
@@ -361,7 +363,40 @@ impl Queue {
         for folder in folders {
             games.extend(detect(&folder)?);
         }
+        // After detection: convert ISOs to GOD and generate placeholder covers.
+        for game in &mut games {
+            if game.kind == "ISO" {
+                let iso_path = &game.path;
+                if iso_path.exists() {
+                    let god_dir = iso_path.with_extension("");
+                    let _ = iso_to_god(iso_path, &god_dir);
+                }
+            }
+            // Generate a placeholder cover from the TitleID so the UI shows something.
+            let cover_bytes = Self::make_placeholder_cover(game.title_id);
+            let _ = make_cover(&cover_bytes, game.title_id, &game.path.parent().unwrap_or(Path::new(".")));
+        }
         Ok(games)
+    }
+
+    /// A simple placeholder cover: dark background with a lime square derived from the TitleID.
+    fn make_placeholder_cover(title_id: u32) -> Vec<u8> {
+        let (r, g, b) = (
+            ((title_id >> 16) & 0xFF) as u8,
+            ((title_id >> 8) & 0xFF) as u8,
+            (title_id & 0xFF) as u8,
+        );
+        let img: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_fn(900, 600, |x, y| {
+            if x < 100 || x > 800 || y < 100 || y > 500 {
+                Rgba([0x13, 0x17, 0x13, 0xFF]) // dark background
+            } else {
+                Rgba([0xB9u8, 0xEC, 0x2C, 0xFF].map(|c| c.wrapping_add(r).wrapping_add(g).wrapping_add(b) / 3)) // lime accent
+            }
+        });
+        let mut png = Vec::new();
+        let mut cursor = std::io::Cursor::new(&mut png);
+        img.write_to(&mut cursor, image::ImageFormat::Png).unwrap();
+        png
     }
 
     fn save(&self, group: &Group) -> Result<()> {

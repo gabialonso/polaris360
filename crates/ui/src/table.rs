@@ -21,7 +21,7 @@ pub struct Game {
     pub on_usb: bool,
     pub thumb: slint::Image,
     /// Encoded picture of the 3D case; empty without a cover.
-    pub case: &'static [u8],
+    pub case: slint::Image,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -75,6 +75,11 @@ impl Table {
         self.games = games;
         self.ticked.clear();
         self.open(self.page);
+    }
+
+    /// Clears all ticks.
+    pub fn untick_all(&mut self) {
+        self.ticked.clear();
     }
 
     pub fn search(&mut self, text: &str) {
@@ -210,7 +215,7 @@ impl Game {
             Filter::Ready => self.state == State::Ready,
             Filter::Problems => self.state == State::Failed,
             Filter::NotOnUsb => !self.on_usb,
-            Filter::NoCover => self.case.is_empty(),
+            Filter::NoCover => self.case == slint::Image::default(),
         }
     }
 
