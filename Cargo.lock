@@ -3621,7 +3621,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-aurora"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "aurora-asset",
@@ -3631,7 +3631,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-cli"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "ctrlc",
@@ -3645,7 +3645,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "polaris-download",
@@ -3657,7 +3657,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-download"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -3666,7 +3666,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-extract"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -3674,7 +3674,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-resolvers"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "percent-encoding",
@@ -3685,7 +3685,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-ui"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "fontique",
@@ -3704,7 +3704,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-usb"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "nix 0.32.0",
@@ -3714,7 +3714,7 @@ dependencies = [
 
 [[package]]
 name = "polaris-xbox"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "iso2god",

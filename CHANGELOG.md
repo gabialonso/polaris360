@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-26
+
 ### Added
 - **Language**: Settings → Language switches the app between Spanish (the default) and English. The texts are in English in the code; the Spanish is in `crates/ui/locales`.
 - `polaris360:https://…` links, so that a web page can offer a file. Nothing is contacted until you accept.

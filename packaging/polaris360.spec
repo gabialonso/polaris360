@@ -3,7 +3,7 @@
 %global debug_package %{nil}
 
 Name:           polaris360
-Version:        0.3.0
+Version:        0.3.1
 Release:        1%{?dist}
 Summary:        Prepare your Xbox 360 games for Aurora
 License:        GPL-3.0-only AND MIT AND OFL-1.1
