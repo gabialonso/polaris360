@@ -25,7 +25,7 @@ export component Details inherits Panel {
     callback act;
     callback close;
 
-    property <[string]> steps: ["Link", "Download", "Extract", "Detect", "Convert", "Cover", "Copy", "Verify"];
+    property <[string]> steps: ["Enlace", "Descarga", "Extraer", "Detectar", "Convertir", "Portada", "Copiar", "Verificar"];
 
     accessible-role: groupbox;
     accessible-label: "Details of " + detail.name;
@@ -40,7 +40,7 @@ export component Details inherits Panel {
                 alignment: center;
                 spacing: 8px;
                 HorizontalLayout { alignment: center; Icon { width: 56px; height: 56px; source: Icons.case; tint: Theme.outline; } }
-                Label { text: @tr("No cover yet"); color: Theme.text-2; horizontal-alignment: center; }
+                Label { text: "Todavía no hay portada"; color: Theme.text-2; horizontal-alignment: center; }
             }
             for case[i] in [root.case-a, root.case-b]: Image {
                 y: 0;
@@ -74,7 +74,7 @@ export component Details inherits Panel {
                     background: i < root.detail.step ? Theme.done : i > root.detail.step ? Theme.track : root.detail.tone == Tone.bad ? Theme.error-fill : Theme.accent;
                 }
             }
-            Label { text: "Step " + (root.detail.step + 1) + " of 8: " + root.steps[root.detail.step]; font-size: Theme.small; color: Theme.text-2; }
+            Label { text: "Paso " + (root.detail.step + 1) + " de 8: " + root.steps[root.detail.step]; font-size: Theme.small; color: Theme.text-2; }
         }
         for fact in root.detail.facts: HorizontalLayout {
             Label { text: fact.label; color: Theme.text-2; }
@@ -84,7 +84,7 @@ export component Details inherits Panel {
             padding-top: 6px;
             spacing: 10px;
             Button { label: root.action; horizontal-stretch: 1; clicked => { root.act(); } }
-            if root.closable: Button { label: @tr("Close"); tip: "Esc"; horizontal-stretch: 1; clicked => { root.close(); } }
+            if root.closable: Button { label: "Cerrar"; tip: "Esc"; horizontal-stretch: 1; clicked => { root.close(); } }
         }
     }
 }

@@ -163,7 +163,7 @@ export component Bar {
     in property <string> label: "Progress";
     height: 8px;
     accessible-role: progress-indicator;
-    accessible-label: @tr("Progress");
+    accessible-label: "Progreso";
     accessible-value: round(value * 100);
     accessible-value-minimum: 0;
     accessible-value-maximum: 100;
@@ -185,7 +185,7 @@ export component Capacity {
     in property <float> selected;
     height: 14px;
     accessible-role: progress-indicator;
-    accessible-label: @tr("Space on the drive after copying");
+    accessible-label: "Espacio en la unidad después de copiar";
     accessible-value: total <= 0 ? 0 : round(min(1, (used + selected) / total) * 100);
     accessible-value-minimum: 0;
     accessible-value-maximum: 100;

@@ -38,7 +38,7 @@ component Header inherits Rectangle {
     callback sort;
     accessible-role: button;
     accessible-label: "Sort by " + label;
-    accessible-description: !sorted ? "" : ascending ? "Ascending" : "Descending";
+    accessible-description: !sorted ? "" : ascending ? "Ascendente" : "Descendente";
     accessible-action-default => { root.sort(); }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -127,7 +127,7 @@ export component GameTable inherits FocusScope {
                     width: 20px;
                     mouse-cursor: pointer;
                     accessible-role: checkbox;
-                    accessible-label: "Select all";
+                    accessible-label: "Seleccionar todo";
                     accessible-checkable: true;
                     accessible-checked: root.all-ticked;
                     accessible-action-default => { root.tick-all(); }
@@ -135,9 +135,9 @@ export component GameTable inherits FocusScope {
                     Tick { on: root.all-ticked; }
                 }
                 Rectangle { width: 28px; }
-                Header { label: @tr("Game"); sorted: root.has-sort && root.sorted == Column.name; ascending: root.ascending; sort => { root.sort(Column.name); } horizontal-stretch: 1; }
-                Header { label: @tr("Size"); right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; sort => { root.sort(Column.size); } width: root.size-width; }
-                Header { label: @tr("Status"); sorted: root.has-sort && root.sorted == Column.status; ascending: root.ascending; sort => { root.sort(Column.status); } width: root.status-width; }
+                Header { label: "Juego"; sorted: root.has-sort && root.sorted == Column.name; ascending: root.ascending; sort => { root.sort(Column.name); } horizontal-stretch: 1; }
+                Header { label: "Tamaño"; right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; sort => { root.sort(Column.size); } width: root.size-width; }
+                Header { label: "Estado"; sorted: root.has-sort && root.sorted == Column.status; ascending: root.ascending; sort => { root.sort(Column.status); } width: root.status-width; }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
         }

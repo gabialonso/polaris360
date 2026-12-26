@@ -20,8 +20,6 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     let backend = i_slint_backend_winit::Backend::new()?;
     slint::platform::set_platform(Box::new(backend))
         .map_err(slint::PlatformError::SetPlatformError)?;
-    // Load the bundled Spanish translation for every @tr()-marked string.
-    let _ = slint::select_bundled_translation("es");
     slint::set_xdg_app_id("polaris360")?;
     let app = App::new()?;
     Theme::get(&app).set_reduce_motion(system_reduces_motion());

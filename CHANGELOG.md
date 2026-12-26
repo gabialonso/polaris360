@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.3] — 2026-12-26
+
+### Fixed
+- **Spanish UI**: strings are now hardcoded in Spanish (voseo: `Pegá`, `Elegí`, etc.) directly in the `.slint` files. The Slint bundled-translations mechanism did not work in this version, so translations were removed and replaced with direct Spanish strings.
+- **No more "No default Slint platform" error**: winit backend is explicitly selected with Wayland + X11 support.
+
+### Changed
+- **UI theme**: matches `docs/design.md` exactly — background `#131713`, sidebar `#161a17`, panels `#1c211d`, borders `#2c342e`, text `#eef4e4`, accent lime `#b9ec2c`, errors `#ff8a75`.
+- **Sidebar width**: fixed at 236px (was 248px) per the design.
+- **Workspace version**: bumped to `0.1.3`.
+
 ## [0.1.2] — 2026-12-26
 
 ### Fixed

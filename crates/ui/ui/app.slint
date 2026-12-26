@@ -111,7 +111,7 @@ export component App inherits Window {
     pure callback is-text(data: data-transfer) -> bool;
     pure callback dropped-text(data: data-transfer) -> string;
 
-    property <[string]> names: ["Queue", "Library", "Covers", "Copy to USB", "Settings"];
+    property <[string]> names: ["Cola", "Biblioteca", "Portadas", "Copiar a USB", "Ajustes"];
     property <[Page]> pages: [Page.queue, Page.library, Page.covers, Page.usb, Page.settings];
     property <int> page-index: page == Page.queue ? 0 : page == Page.library ? 1 : page == Page.covers ? 2 : page == Page.usb ? 3 : 4;
     property <[image]> icons: [Icons.queue, Icons.library, Icons.covers, Icons.usb, Icons.settings];
@@ -122,7 +122,7 @@ export component App inherits Window {
     property <bool> details-open;
     property <bool> has-details: page != Page.settings && current-row >= 0;
     property <bool> docked: wide && page != Page.settings;
-    property <length> side: compact ? 72px : 248px;
+    property <length> side: compact ? 72px : 236px;
     property <Drive> drive: drive-index >= 0 ? drives[drive-index] : { };
     property <float> left-after: drive.free - copy-size;
     property <bool> can-copy: copy-count > 0 && drive-index >= 0 && left-after >= 0;
@@ -190,14 +190,14 @@ export component App inherits Window {
                 padding-left: 18px;
                 padding-right: 18px;
                 spacing: 12px;
-                Button { label: @tr("Paste links"); tip: "Ctrl+V"; icon: Icons.link; clicked => { root.paste-links(); } }
-                Button { label: root.copy-count > 0 ? "Copy " + root.copy-count + " to USB" : "Copy to USB"; tip: "Ctrl+G"; icon: Icons.usb; primary: true; clicked => { root.copy(); } }
+                Button { label: "Pegá enlaces"; tip: "Ctrl+V"; icon: Icons.link; clicked => { root.paste-links(); } }
+                Button { label: root.copy-count > 0 ? "Copiar " + root.copy-count + " a USB" : "Copiar a USB"; tip: "Ctrl+G"; icon: Icons.usb; primary: true; clicked => { root.copy(); } }
                 Label { text: root.copy-count == 0 ? "" : root.copy-count + (root.copy-count == 1 ? " game, " : " games, ") + root.copy-size.to-fixed(1) + " GB"; color: Theme.text-2; horizontal-stretch: 1; }
                 find := Field {
                     width: root.compact ? 280px : 368px;
                     visible: root.page != Page.settings;
                     icon: Icons.search;
-                    placeholder: @tr("Search name or TitleID");
+                    placeholder: "Buscar nombre o TitleID";
                     tip: "Ctrl+F";
                     edited(text) => { root.search(text); }
                     accepted => { table.focus(); }
@@ -234,14 +234,14 @@ export component App inherits Window {
                 Rectangle { vertical-stretch: 1; }
                 if root.compact: Pressable {
                     height: 64px;
-                    label: root.drive-index < 0 ? "No USB drive" : root.drive.name + ", " + root.left-after.to-fixed(1) + " GB left after copying";
+                    label: root.drive-index < 0 ? "Sin unidad USB" : root.drive.name + ", " + root.left-after.to-fixed(1) + " GB queda después de copiar";
                     tip: self.label;
                     clicked => { root.go(Page.usb); }
                     VerticalLayout {
                         alignment: center;
                         spacing: 4px;
                         HorizontalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.outline : Theme.text; } }
-                        Label { text: root.drive-index < 0 ? "None" : round(root.left-after) + " GB"; font-size: 14px; horizontal-alignment: center; color: root.left-after < 0 ? Theme.error : Theme.text; accessible-role: none; }
+                        Label { text: root.drive-index < 0 ? "Ninguna" : round(root.left-after) + " GB"; font-size: 14px; horizontal-alignment: center; color: root.left-after < 0 ? Theme.error : Theme.text; accessible-role: none; }
                     }
                 }
                 if !root.compact: Panel {
@@ -253,10 +253,10 @@ export component App inherits Window {
                             VerticalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.outline : Theme.text; } }
                             Label { text: root.drive-index < 0 ? "No USB drive" : root.drive.name; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; }
                         }
-                        if root.drive-index < 0: Text { text: @tr("Plug one in to copy games."); font-size: 16px; color: Theme.text-2; wrap: word-wrap; }
+                        if root.drive-index < 0: Text { text: "Conectá una para copiar juegos."; font-size: 16px; color: Theme.text-2; wrap: word-wrap; }
                         if root.drive-index >= 0: Capacity { total: root.drive.capacity; used: root.drive.capacity - root.drive.free; selected: root.copy-size; }
                         if root.drive-index >= 0: HorizontalLayout {
-                            Label { text: "Free now"; font-size: 16px; color: Theme.text-2; horizontal-stretch: 1; }
+                            Label { text: "Libre ahora"; font-size: 16px; color: Theme.text-2; horizontal-stretch: 1; }
                             Label { text: root.drive.free.to-fixed(1) + " GB"; font-size: 16px; }
                         }
                         if root.drive-index >= 0: HorizontalLayout {
@@ -291,8 +291,8 @@ export component App inherits Window {
                     VerticalLayout {
                         padding: 16px;
                         spacing: 12px;
-                        Label { text: root.drives.length == 0 ? @tr("Plug in a USB drive") : @tr("Where to copy"); font-size: Theme.heading; font-weight: 600; }
-                        if root.drives.length == 0: Text { text: @tr("It has to be formatted as FAT32. Nothing on it will be deleted or replaced."); color: Theme.text-2; wrap: word-wrap; }
+                        Label { text: root.drives.length == 0 ? "Conectá una unidad USB" : "Dónde copiar"; font-size: Theme.heading; font-weight: 600; }
+                        if root.drives.length == 0: Text { text: "Tiene que estar formateada como FAT32. Nada de lo que contenga se borrará ni reemplazará."; color: Theme.text-2; wrap: word-wrap; }
                         if root.drives.length > 0: HorizontalLayout {
                             spacing: 12px;
                             for item[i] in root.drives: DriveCard {
@@ -311,7 +311,7 @@ export component App inherits Window {
                                 spacing: 6px;
                                 Capacity { total: root.drive.capacity; used: root.drive.capacity - root.drive.free; selected: root.copy-size; height: 18px; }
                                 Label {
-                                    text: root.copy-count == 0 ? @tr("Tick the games you want below") : root.left-after < 0 ? "Not enough space: " + (-root.left-after).to-fixed(1) + " GB missing" : root.left-after.to-fixed(1) + " GB left after copying. Nothing is deleted or replaced.";
+                                    text: root.copy-count == 0 ? "Marcá los juegos que quieras abajo" : root.left-after < 0 ? "No hay suficiente espacio: " + (-root.left-after).to-fixed(1) + " GB faltan" : root.left-after.to-fixed(1) + " GB queda después de copiar. Nada se borra ni reemplaza.";
                                     font-size: 16px;
                                     color: root.left-after < 0 ? Theme.error : Theme.text-2;
                                 }
@@ -340,11 +340,11 @@ export component App inherits Window {
                             horizontal-stretch: 1;
                             height: 46px;
                             icon: Icons.link;
-                            placeholder: @tr("Paste one or more links and press Enter");
+                            placeholder: "Pegá uno o más enlaces y presioná Enter";
                             accepted => { if (self.text != "") { root.add-links(self.text); self.text = ""; } }
                             left => { table.focus(); }
                         }
-                        Button { height: 46px; label: @tr("Add to queue"); tip: "Enter"; active: links.text != ""; clicked => { if (links.text != "") { root.add-links(links.text); links.text = ""; } } }
+                        Button { height: 46px; label: "Agregar a la cola"; tip: "Enter"; active: links.text != ""; clicked => { if (links.text != "") { root.add-links(links.text); links.text = ""; } } }
                     }
                 }
 
@@ -361,23 +361,23 @@ export component App inherits Window {
                                 alignment: center;
                                 Chip { label: chip.label; current: root.current-filter == chip.filter; problem: chip.filter == Filter.problems || chip.filter == Filter.no-cover; clicked => { root.filter(chip.filter); } }
                             }
-                            Label { text: root.ticked-here == 0 ? "" : root.ticked-here + " selected"; color: Theme.accent; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; }
-                            if root.page == Page.queue: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: @tr("Pause"); tip: "Ctrl+P"; active: root.ticked-here > 0; clicked => { root.action(Action.pause); } } }
-                            if root.page == Page.queue: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: @tr("Retry"); tip: "F5"; active: root.ticked-here > 0; clicked => { root.action(Action.retry); } } }
-                            if root.page == Page.queue || root.page == Page.library: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: @tr("Remove"); tip: "Del"; active: root.ticked-here > 0; clicked => { root.action(Action.remove); } } }
-                            if !root.wide && root.has-details: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: @tr("Details"); tip: "Enter"; clicked => { root.details-open = !root.details-open; } } }
+                            Label { text: root.ticked-here == 0 ? "" : root.ticked-here + " seleccionados"; color: Theme.accent; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; }
+                            if root.page == Page.queue: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Pausar"; tip: "Ctrl+P"; active: root.ticked-here > 0; clicked => { root.action(Action.pause); } } }
+                            if root.page == Page.queue: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Reintentar"; tip: "F5"; active: root.ticked-here > 0; clicked => { root.action(Action.retry); } } }
+                            if root.page == Page.queue || root.page == Page.library: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Eliminar"; tip: "Del"; active: root.ticked-here > 0; clicked => { root.action(Action.remove); } } }
+                            if !root.wide && root.has-details: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Detalles"; tip: "Enter"; clicked => { root.details-open = !root.details-open; } } }
                         }
                         Rectangle {
                             vertical-stretch: 1;
                             ContextMenuArea {
                                 enabled: root.rows.length > 0;
                                 Menu {
-                                    MenuItem { title: @tr("Select or deselect"); activated => { root.tick(root.current-row); } }
-                                    MenuItem { title: @tr("Edit cover"); activated => { root.go(Page.covers); } }
+                                    MenuItem { title: "Seleccionar o deseleccionar"; activated => { root.tick(root.current-row); } }
+                                    MenuItem { title: "Editar portada"; activated => { root.go(Page.covers); } }
                                     MenuSeparator {}
-                                    MenuItem { title: @tr("Pause"); enabled: root.page == Page.queue && root.ticked-here > 0; activated => { root.action(Action.pause); } }
-                                    MenuItem { title: @tr("Retry"); enabled: root.page == Page.queue && root.ticked-here > 0; activated => { root.action(Action.retry); } }
-                                    MenuItem { title: @tr("Remove from the list"); enabled: (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0; activated => { root.action(Action.remove); } }
+                                    MenuItem { title: "Pausar"; enabled: root.page == Page.queue && root.ticked-here > 0; activated => { root.action(Action.pause); } }
+                                    MenuItem { title: "Reintentar"; enabled: root.page == Page.queue && root.ticked-here > 0; activated => { root.action(Action.retry); } }
+                                    MenuItem { title: "Eliminar de la lista"; enabled: (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0; activated => { root.action(Action.remove); } }
                                 }
                                 table := GameTable {
                                     rows: root.rows;
@@ -399,13 +399,13 @@ export component App inherits Window {
                                 alignment: center;
                                 spacing: 6px;
                                 Label {
-                                    text: root.page-total > 0 ? @tr("No game matches") : root.page == Page.queue ? @tr("The queue is empty") : root.page == Page.covers ? @tr("No covers yet") : @tr("No games yet");
+                                    text: root.page-total > 0 ? "No hay juegos que coincidan" : root.page == Page.queue ? "La cola está vacía" : root.page == Page.covers ? "Todavía no hay portadas" : "Todavía no hay juegos";
                                     font-size: Theme.heading;
                                     font-weight: 600;
                                     horizontal-alignment: center;
                                 }
                                 Label {
-                                    text: root.page-total > 0 ? @tr("Press Esc to clear the search, or choose All.") : root.page == Page.queue ? @tr("Paste a link above to start.") : @tr("Finished games will appear here.");
+                                    text: root.page-total > 0 ? "Presioná Esc para borrar la búsqueda, o elegí Todos." : root.page == Page.queue ? "Pegá un enlace arriba para empezar." : "Los juegos terminados aparecerán aquí.";
                                     color: Theme.text-2;
                                     horizontal-alignment: center;
                                 }
@@ -448,10 +448,11 @@ export component App inherits Window {
         }
 
         if drop.has-drag: Rectangle {
-            background: #11180ae0;
+            background: Theme.window;
+            opacity: 0.9;
             border-width: 4px;
             border-color: Theme.accent;
-            Label { text: @tr("Drop the links to add them"); color: Theme.accent; font-size: Theme.title; font-weight: 600; }
+            Label { text: "Soltá los enlaces para agregarlos"; color: Theme.accent; font-size: Theme.title; font-weight: 600; }
         }
     }
 }
