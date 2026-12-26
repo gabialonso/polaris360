@@ -29,10 +29,10 @@ export component Details inherits Panel {
     callback open;
     callback close;
 
-    property <[string]> steps: ["Enlace", "Descarga", "Extraer", "Detectar", "Convertir", "Listo"];
+    property <[string]> steps: [@tr("Link"), @tr("Download"), @tr("Extract"), @tr("Detect"), @tr("Convert"), @tr("Done")];
 
     accessible-role: groupbox;
-    accessible-label: "Detalles de " + detail.name;
+    accessible-label: @tr("Details of ") + detail.name;
     TouchArea {}
     VerticalLayout {
         padding: 20px;
@@ -48,7 +48,7 @@ export component Details inherits Panel {
                 alignment: center;
                 spacing: 8px;
                 HorizontalLayout { alignment: center; Icon { width: 56px; height: 56px; source: Icons.case; tint: Theme.box; } }
-                Label { text: "Sin carátula"; color: Theme.text-2; horizontal-alignment: center; }
+                Label { text: @tr("No cover"); color: Theme.text-2; horizontal-alignment: center; }
             }
             for case[i] in [root.case-a, root.case-b]: Image {
                 y: 0;
@@ -85,7 +85,7 @@ export component Details inherits Panel {
                     background: i < root.detail.step ? Theme.done : i > root.detail.step ? Theme.track : root.detail.tone == Tone.bad ? Theme.error-fill : Theme.accent;
                 }
             }
-            Label { text: "Paso " + (root.detail.step + 1) + " de 6: " + root.steps[root.detail.step]; font-size: Theme.small; color: Theme.text-2; }
+            Label { text: @tr("Step ") + (root.detail.step + 1) + @tr(" of 6: ") + root.steps[root.detail.step]; font-size: Theme.small; color: Theme.text-2; }
         }
         Scroller {
             vertical-stretch: 1000;
@@ -106,8 +106,8 @@ export component Details inherits Panel {
             padding-top: 6px;
             spacing: 10px;
             Button { label: root.action; icon: Icons.covers; size: Theme.note; horizontal-stretch: 1; clicked => { root.act(); } }
-            Button { label: "Carpeta"; tip: "Abrir la carpeta del juego"; icon: Icons.folder; size: Theme.note; horizontal-stretch: 1; clicked => { root.open(); } }
-            if root.closable: Button { label: "Cerrar"; bare: true; tip: "Cerrar  Esc"; icon: Icons.close; clicked => { root.close(); } }
+            Button { label: @tr("Folder"); tip: @tr("Open the game folder"); icon: Icons.folder; size: Theme.note; horizontal-stretch: 1; clicked => { root.open(); } }
+            if root.closable: Button { label: @tr("Close"); bare: true; tip: @tr("Close  Esc"); icon: Icons.close; clicked => { root.close(); } }
         }
     }
 }

@@ -16,7 +16,7 @@ Polaris360 prepares your own Xbox 360 games for a modded console running the Aur
 | ISO → GOD or folder | Runs after detection; GOD output matches `iso2god` on test images |
 | Aurora covers (`.asset`) | Same structure as real files; not yet seen on a console |
 | Verified USB copy (FAT32) | Works from the window; not yet tested on a real drive |
-| Graphical interface | Covers the whole process, in Spanish, with a built-in guide |
+| Graphical interface | Covers the whole process, in Spanish or English, with a built-in guide |
 
 Polaris360 does not search for games, host them, or bypass captchas, waiting times or paid accounts. Use it with games you own.
 

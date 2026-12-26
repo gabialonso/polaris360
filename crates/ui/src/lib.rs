@@ -1,10 +1,12 @@
 mod demo;
 mod engine;
 mod games;
+mod i18n;
 mod link;
 mod portal;
 mod table;
 
+use crate::i18n::t;
 use engine::Engine;
 pub use link::{SCHEME, start};
 use slint::{
@@ -28,6 +30,7 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
         .map_err(slint::PlatformError::SetPlatformError)?;
     slint::set_xdg_app_id("polaris360")?;
     let app = App::new()?;
+    i18n::select("es").map_err(|err| slint::PlatformError::Other(err.to_string()))?;
     Theme::get(&app).set_reduce_motion(system_reduces_motion());
 
     let table = if let Some(demo) = demo {
@@ -36,8 +39,8 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
         app.set_folder("~/Games".into());
         app.set_drives(model(demo::drives()));
         app.set_drive_index(0);
-        app.set_activity("Descargando a 19.6 MB/s, convirtiendo 1 juego".into());
-        app.set_disk("212 GB libres en este equipo".into());
+        app.set_activity(i18n::t("Downloading at 19.6 MB/s, converting 1 game").into());
+        app.set_disk(i18n::fill("{} GB free on this computer", &[&212]).into());
         t
     } else {
         Table::new(Vec::new())
@@ -101,15 +104,24 @@ fn connect(
     let engine = match data_dir.and_then(Engine::open) {
         Ok(engine) => Rc::new(RefCell::new(engine)),
         Err(err) => {
-            app.set_notice(format!("No se pudo abrir la lista de juegos: {err:#}").into());
+            app.set_notice(
+                i18n::fill("Could not open the game list: {}", &[&format!("{err:#}")]).into(),
+            );
             app.set_notice_bad(true);
             return Ok(());
         }
     };
     let saved = |key| engine.borrow().queue.setting(key).ok().flatten();
+    let language = if saved("language").as_deref() == Some("en") {
+        "en"
+    } else {
+        "es"
+    };
+    i18n::select(language).map_err(|err| slint::PlatformError::Other(err.to_string()))?;
     app.set_options(Options {
         downloads: saved("downloads").and_then(|n| n.parse().ok()).unwrap_or(2),
         iso_to_god: saved("iso").as_deref() != Some("xex"),
+        language: language.into(),
     });
 
     // Runs something in the engine, says what went wrong and shows the result right away.
@@ -149,7 +161,7 @@ fn connect(
                     }
                     if !delete {
                         let text =
-                            "Quitado de la lista. Los archivos siguen en la carpeta de descarga";
+                            t("Removed from the list. The files stay in the download folder");
                         engine.say(text, false);
                     }
                 }
@@ -188,6 +200,9 @@ fn connect(
                     engine.queue.set_setting("iso", iso)?;
                     let downloads = options.downloads.to_string();
                     engine.queue.set_setting("downloads", &downloads)?;
+                    let language = options.language.to_string();
+                    engine.queue.set_setting("language", &language)?;
+                    i18n::select(&language)?;
                 }
             }
             Ok(())
@@ -229,7 +244,7 @@ fn connect(
         let _ = &timer;
         let mut engine = engine.borrow_mut();
         let app = weak.unwrap();
-        let warning = "Se está copiando al USB. Cerrá otra vez para cortar la copia";
+        let warning = t("Copying to the USB. Close again to stop the copy");
         // Only the second close with the warning still in sight stops the copy.
         if engine.copying() && app.get_notice() != warning {
             app.set_notice(warning.into());
@@ -385,13 +400,16 @@ impl Screen {
         app.set_folder(engine.queue.folder()?.to_string_lossy().as_ref().into());
         let speed: u64 = live.active.values().map(|&(_, speed)| speed).sum();
         let activity = if live.looking_up > 0 {
-            "Buscando el archivo del enlace…".into()
+            t("Looking up the file in the link…").into()
         } else if !doing.is_empty() {
             format!("{doing}: {:.0}%", part * 100.0)
         } else if engine.paused && games.iter().any(|game| game.state == State::Paused) {
-            "En pausa".into()
+            t("Paused").into()
         } else if speed > 0 {
-            format!("Descargando a {:.1} MB/s", speed as f32 / 1e6)
+            i18n::fill(
+                "Downloading at {} MB/s",
+                &[&format!("{:.1}", speed as f32 / 1e6)],
+            )
         } else {
             let working = games.iter().find(|game| game.state == State::Working);
             working.map_or(String::new(), |game| {
@@ -399,7 +417,8 @@ impl Screen {
             })
         };
         app.set_activity(activity.into());
-        let free = |free| format!("{} GB libres en este equipo", free / 1_000_000_000);
+        let free =
+            |bytes: u64| i18n::fill("{} GB free on this computer", &[&(bytes / 1_000_000_000)]);
         app.set_disk(live.disk_free.map_or(String::new(), free).into());
         if let Some((notice, bad)) = live.notice.take() {
             app.set_notice(notice.into());
@@ -421,9 +440,9 @@ impl Screen {
 /// Why a drive cannot be used, or nothing.
 fn problem(drive: &polaris_usb::Drive) -> &'static str {
     if !matches!(drive.fs.as_str(), "FAT32" | "vfat") {
-        "Tiene que ser FAT32"
+        t("Must be FAT32")
     } else if drive.read_only {
-        "Protegido contra escritura"
+        t("Write-protected")
     } else {
         ""
     }
@@ -442,15 +461,15 @@ fn drive(drive: &polaris_usb::Drive) -> Drive {
 fn filters(table: &Table) -> Vec<FilterChip> {
     let filters: &[(Filter, &str)] = match table.page {
         Page::Queue => &[
-            (Filter::All, "Todos"),
-            (Filter::Active, "En curso"),
-            (Filter::Ready, "Listos"),
-            (Filter::Problems, "Con problemas"),
+            (Filter::All, t("All")),
+            (Filter::Active, t("In progress")),
+            (Filter::Ready, t("Ready")),
+            (Filter::Problems, t("With problems")),
         ],
-        Page::Covers => &[(Filter::All, "Todos"), (Filter::NoCover, "Sin carátula")],
+        Page::Covers => &[(Filter::All, t("All")), (Filter::NoCover, t("No cover"))],
         _ => &[
-            (Filter::All, "Todos"),
-            (Filter::NotOnUsb, "Faltan en el USB"),
+            (Filter::All, t("All")),
+            (Filter::NotOnUsb, t("Not on the USB")),
         ],
     };
     let chip = |&(filter, label): &(Filter, &str)| FilterChip {
@@ -466,12 +485,12 @@ fn status(game: &Game, page: Page, ticked: bool) -> (&str, Tone) {
         Page::Queue if game.state == State::Failed => (&game.status, Tone::Bad),
         Page::Queue if game.state == State::Ready => (&game.status, Tone::Good),
         Page::Queue => (&game.status, Tone::Plain),
-        Page::Covers if missing => ("Sin carátula", Tone::Plain),
-        Page::Covers => ("Con carátula", Tone::Good),
-        _ if game.on_usb => ("Ya está en el USB", Tone::Good),
-        Page::Usb if ticked => ("Se copiará", Tone::Good),
-        Page::Library => ("Listo para copiar", Tone::Plain),
-        _ => ("Marcalo para copiarlo", Tone::Plain),
+        Page::Covers if missing => (t("No cover"), Tone::Plain),
+        Page::Covers => (t("Has cover"), Tone::Good),
+        _ if game.on_usb => (t("Already on the USB"), Tone::Good),
+        Page::Usb if ticked => (t("Will be copied"), Tone::Good),
+        Page::Library => (t("Ready to copy"), Tone::Plain),
+        _ => (t("Tick it to copy it"), Tone::Plain),
     }
 }
 
@@ -533,12 +552,12 @@ fn detail(game: &Game, page: Page) -> Detail {
         size => format!("{size:.1} GB"),
     };
     let facts = [
-        ("Velocidad", &*game.speed),
-        ("Falta", &game.time_left),
-        ("Tamaño", &size),
-        ("Formato", game.format),
+        (t("Speed"), &*game.speed),
+        (t("Time left"), &game.time_left),
+        (t("Size"), &size),
+        (t("Format"), game.format),
         ("TitleID", &game.title_id),
-        ("Origen", &game.source),
+        (t("Source"), &game.source),
     ];
     let facts = facts.iter().filter(|(_, value)| !value.is_empty());
     Detail {

@@ -4,6 +4,7 @@ import { Label, Icon, Panel, Button, Pressable } from "widgets.slint";
 export struct Options {
     downloads: int,
     iso-to-god: bool,
+    language: string,
 }
 
 component Option inherits HorizontalLayout {
@@ -60,10 +61,21 @@ export component Settings {
         Panel {
             VerticalLayout {
                 Option {
-                    label: "Carpeta de descarga";
+                    label: @tr("Download folder");
                     icon: Icons.folder;
                     note: root.folder;
-                    HorizontalLayout { spacing: 10px; Button { label: "Abrir"; icon: Icons.folder; clicked => { root.open-folder(); } } Button { label: "Cambiar"; clicked => { root.change-folder(); } } }
+                    HorizontalLayout { spacing: 10px; Button { label: @tr("Open"); icon: Icons.folder; clicked => { root.open-folder(); } } Button { label: @tr("Change"); clicked => { root.change-folder(); } } }
+                }
+                Rectangle { height: 1px; background: Theme.line; }
+                Option {
+                    label: @tr("Language");
+                    icon: Icons.info;
+                    note: @tr("Changes the language of the app");
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Choice { label: "Español"; current: root.options.language == "es"; clicked => { root.options.language = "es"; root.save(); } }
+                        Choice { label: "English"; current: root.options.language == "en"; clicked => { root.options.language = "en"; root.save(); } }
+                    }
                 }
             }
         }
@@ -72,7 +84,7 @@ export component Settings {
                 Pressable {
                     height: 56px;
                     radius: 12px;
-                    label: "Opciones avanzadas";
+                    label: @tr("Advanced options");
                     accessible-expandable: true;
                     accessible-expanded: root.advanced;
                     clicked => { root.advanced = !root.advanced; }
@@ -80,7 +92,7 @@ export component Settings {
                         padding-left: 24px;
                         spacing: 12px;
                         VerticalLayout { alignment: center; Icon { source: root.advanced ? Icons.down : Icons.right; } }
-                        Label { text: "Opciones avanzadas"; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; accessible-role: none; }
+                        Label { text: @tr("Advanced options"); font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; accessible-role: none; }
                     }
                 }
                 Rectangle {
@@ -92,24 +104,24 @@ export component Settings {
                         height: 154px;
                         Rectangle { height: 1px; background: Theme.line; }
                         Option {
-                            label: "Descargas simultáneas";
+                            label: @tr("Simultaneous downloads");
                             icon: Icons.download;
-                            note: "Cuántos archivos se descargan a la vez";
+                            note: @tr("How many files download at the same time");
                             HorizontalLayout {
-                                Button { label: "-"; width: 40px; active: root.options.downloads > 1; accessible-label: "Menos descargas"; clicked => { root.options.downloads -= 1; root.save(); } }
+                                Button { label: "-"; width: 40px; active: root.options.downloads > 1; accessible-label: @tr("Fewer downloads"); clicked => { root.options.downloads -= 1; root.save(); } }
                                 Label { text: root.options.downloads; width: 52px; horizontal-alignment: center; font-weight: 600; accessible-live-region: polite; }
-                                Button { label: "+"; width: 40px; active: root.options.downloads < 5; accessible-label: "Más descargas"; clicked => { root.options.downloads += 1; root.save(); } }
+                                Button { label: "+"; width: 40px; active: root.options.downloads < 5; accessible-label: @tr("More downloads"); clicked => { root.options.downloads += 1; root.save(); } }
                             }
                         }
                         Rectangle { height: 1px; background: Theme.line; }
                         Option {
-                            label: "Imágenes ISO";
+                            label: @tr("ISO images");
                             icon: Icons.convert;
-                            note: "GOD va a la carpeta Content del USB; la carpeta del juego va a Games";
+                            note: @tr("GOD goes to the Content folder on the USB; the game folder goes to Games");
                             HorizontalLayout {
                                 spacing: 6px;
-                                Choice { label: "Convertir a GOD"; current: root.options.iso-to-god; clicked => { root.options.iso-to-god = true; root.save(); } }
-                                Choice { label: "Dejar como carpeta"; current: !root.options.iso-to-god; clicked => { root.options.iso-to-god = false; root.save(); } }
+                                Choice { label: @tr("Convert to GOD"); current: root.options.iso-to-god; clicked => { root.options.iso-to-god = true; root.save(); } }
+                                Choice { label: @tr("Keep as folder"); current: !root.options.iso-to-god; clicked => { root.options.iso-to-god = false; root.save(); } }
                             }
                         }
                     }

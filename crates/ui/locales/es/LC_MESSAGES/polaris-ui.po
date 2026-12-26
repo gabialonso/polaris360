@@ -1,211 +1,638 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Polaris360 0.1.1\n"
-"Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-26\n"
-"PO-Revision-Date: 2026-12-26\n"
-"Last-Translator: \n"
-"Language-Team: Spanish\n"
+"Project-Id-Version: Polaris360\n"
 "Language: es\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Queue"
-msgstr "Cola"
+msgid "  Del"
+msgstr "  Supr"
 
-msgid "Library"
-msgstr "Biblioteca"
+msgid " ({} of {} links)"
+msgstr " ({} de {} enlaces)"
 
-msgid "Covers"
-msgstr "Portadas"
+msgid " GB free after copying"
+msgstr " GB libres después de copiar"
 
-msgid "Copy to USB"
-msgstr "Copiar a USB"
+msgid " GB free of "
+msgstr " GB libres de "
 
-msgid "Settings"
-msgstr "Ajustes"
+msgid " GB too much"
+msgstr " GB de más"
 
-msgid "Paste links"
-msgstr "Pegar enlaces"
+msgid " files"
+msgstr " archivos"
 
-msgid "Copy to USB"
-msgstr "Copiar a USB"
+msgid " games"
+msgstr " juegos"
 
-msgid "Search name or TitleID"
-msgstr "Buscar nombre o TitleID"
+msgid " games?"
+msgstr " juegos?"
 
-msgid "Paste one or more links and press Enter"
-msgstr "Pegue uno o más enlaces y presione Enter"
+msgid " of 6: "
+msgstr " de 6: "
 
-msgid "Add to queue"
-msgstr "Añadir a la cola"
+msgid " selected"
+msgstr " marcados"
 
-msgid "No game matches"
-msgstr "No hay juegos que coincidan"
+msgid " to USB"
+msgstr " al USB"
 
-msgid "The queue is empty"
-msgstr "La cola está vacía"
+msgid "1 selected"
+msgstr "1 marcado"
 
-msgid "No covers yet"
-msgstr "Todavía no hay portadas"
+msgid "A download failed"
+msgstr "Una descarga falló"
 
-msgid "No games yet"
-msgstr "Todavía no hay juegos"
+msgid "A file is too big for FAT32. In Settings, choose to convert to GOD"
+msgstr "Un archivo es demasiado grande para FAT32. En Ajustes, elige convertir a GOD"
 
-msgid "Press Esc to clear the search, or choose All."
-msgstr "Presione Esc para borrar la búsqueda, o elija Todos."
+msgid "A page wants to download these "
+msgstr "Una página quiere descargar estos "
 
-msgid "Paste a link above to start."
-msgstr "Pegue un enlace arriba para empezar."
+msgid "A page wants to download this file"
+msgstr "Una página quiere descargar este archivo"
 
-msgid "Finished games will appear here."
-msgstr "Los juegos terminados aparecerán aquí."
+msgid "A part of the file is missing"
+msgstr "Falta una parte del archivo"
 
-msgid "Select or deselect"
-msgstr "Seleccionar o deseleccionar"
-
-msgid "Edit cover"
-msgstr "Editar portada"
-
-msgid "Pause"
-msgstr "Pausar"
-
-msgid "Retry"
-msgstr "Reintentar"
-
-msgid "Remove from the list"
-msgstr "Eliminar de la lista"
-
-msgid "Drop the links to add them"
-msgstr "Suelte los enlaces para añadirlos"
-
-msgid "Plug in a USB drive"
-msgstr "Conecte una unidad USB"
-
-msgid "Where to copy"
-msgstr "Dónde copiar"
-
-msgid "It has to be formatted as FAT32. Nothing on it will be deleted or replaced."
-msgstr "Tiene que estar formateada como FAT32. Nada de lo que contenga se borrará ni reemplazará."
-
-msgid "Tick the games you want below"
-msgstr "Marque los juegos que desea abajo"
-
-msgid "Not enough space"
-msgstr "No hay suficiente espacio"
-
-msgid "Free now"
-msgstr "Libre ahora"
-
-msgid "Left after"
-msgstr "Queda después"
-
-msgid "GB free of"
-msgstr "GB libres de"
-
-msgid "No USB drive"
-msgstr "Sin unidad USB"
-
-msgid "Plug one in to copy games."
-msgstr "Conecte una para copiar juegos."
-
-msgid "Language"
-msgstr "Idioma"
-
-msgid "More languages will come later"
-msgstr "Más idiomas llegarán más adelante"
-
-msgid "English"
-msgstr "Español"
-
-msgid "Download folder"
-msgstr "Carpeta de descarga"
-
-msgid "Change"
-msgstr "Cambiar"
+msgid "A program is missing: install aria2, 7zip or unar"
+msgstr "Falta instalar un programa: aria2, 7zip o unar"
 
 msgid "Advanced options"
 msgstr "Opciones avanzadas"
 
-msgid "Simultaneous downloads"
-msgstr "Descargas simultáneas"
+msgid "All"
+msgstr "Todos"
 
-msgid "How many files download at once"
-msgstr "Cuántos archivos se descargan a la vez"
-
-msgid "Fewer downloads"
-msgstr "Menos descargas"
-
-msgid "More downloads"
-msgstr "Más descargas"
-
-msgid "ISO images"
-msgstr "Imágenes ISO"
-
-msgid "GOD uses small files that fit any drive the console reads"
-msgstr "GOD usa archivos pequeños que caben en cualquier unidad que lea la consola"
-
-msgid "Convert to GOD"
-msgstr "Convertir a GOD"
-
-msgid "Keep XEX folder"
-msgstr "Mantener carpeta XEX"
-
-msgid "Link"
-msgstr "Enlace"
-
-msgid "Download"
-msgstr "Descarga"
-
-msgid "Extract"
-msgstr "Extraer"
-
-msgid "Detect"
-msgstr "Detectar"
-
-msgid "Convert"
-msgstr "Convertir"
-
-msgid "Cover"
-msgstr "Portada"
-
-msgid "Copy"
-msgstr "Copiar"
-
-msgid "Verify"
-msgstr "Verificar"
-
-msgid "No cover yet"
-msgstr "Todavía no hay portada"
-
-msgid "Close"
-msgstr "Cerrar"
-
-msgid "Game"
-msgstr "Juego"
-
-msgid "Size"
-msgstr "Tamaño"
-
-msgid "Status"
-msgstr "Estado"
-
-msgid "Select all"
-msgstr "Seleccionar todo"
+msgid "Already on the USB"
+msgstr "Ya está en el USB"
 
 msgid "Ascending"
 msgstr "Ascendente"
 
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "Change cover"
+msgstr "Cambiar carátula"
+
+msgid "Changes the language of the app"
+msgstr "Cambia el idioma de la aplicación"
+
+msgid "Choose image"
+msgstr "Elegir imagen"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Close  Esc"
+msgstr "Cerrar  Esc"
+
+msgid "Connect a USB drive"
+msgstr "Conecta un USB"
+
+msgid "Connect a USB drive formatted as FAT32, tick the games that are ready and tap Copy. Nothing you already have is deleted."
+msgstr "Conecta un USB en FAT32, marca los juegos listos y toca Copiar. No se borra nada de lo que ya tienes."
+
+msgid "Connect it to copy games."
+msgstr "Conéctalo para copiar juegos."
+
+msgid "Convert"
+msgstr "Convertir"
+
+msgid "Convert to GOD"
+msgstr "Convertir a GOD"
+
+msgid "Converting"
+msgstr "Convirtiendo"
+
+msgid "Copy "
+msgstr "Copiar "
+
+msgid "Copy 1 game"
+msgstr "Copiar 1 juego"
+
+msgid "Copy cancelled"
+msgstr "Copia cancelada"
+
+msgid "Copy it to the USB"
+msgstr "Cópialo al USB"
+
+msgid "Copy the link to your game and tap Paste link. MediaFire, Pixeldrain, Internet Archive and direct links work."
+msgstr "Copia el enlace de tu juego y toca Pegar enlace. Sirven MediaFire, Pixeldrain, Internet Archive y enlaces directos."
+
+msgid "Copy to USB"
+msgstr "Copiar al USB"
+
+msgid "Copy to USB ("
+msgstr "Copiar al USB ("
+
+msgid "Copying"
+msgstr "Copiando"
+
+msgid "Copying to the USB. Close again to stop the copy"
+msgstr "Se está copiando al USB. Cierra otra vez para cortar la copia"
+
+msgid "Could not change the folder"
+msgstr "No se pudo cambiar la carpeta"
+
+msgid "Could not connect to the server"
+msgstr "No se pudo conectar con el servidor"
+
+msgid "Could not delete all the files"
+msgstr "No se pudieron borrar todos los archivos"
+
+msgid "Could not eject: another program is using the USB"
+msgstr "No se pudo expulsar: otro programa está usando el USB"
+
+msgid "Could not extract: the file is damaged"
+msgstr "No se pudo extraer: el archivo está dañado"
+
+msgid "Could not open the USB. Open it from the file manager"
+msgstr "No se pudo abrir el USB. Ábrelo desde el administrador de archivos"
+
+msgid "Could not open the file picker"
+msgstr "No se pudo abrir el selector de archivos"
+
+msgid "Could not open the game list: {}"
+msgstr "No se pudo abrir la lista de juegos: {}"
+
+msgid "Cover"
+msgstr "Carátula"
+
+msgid "Cover image"
+msgstr "Imagen de la carátula"
+
+msgid "Covers"
+msgstr "Carátulas"
+
+msgid "Delete the files"
+msgstr "Borrar los archivos"
+
+msgid "Deleting the files frees space on this computer. What is already on the USB is not touched."
+msgstr "Borrar los archivos libera espacio en esta computadora. Lo que ya está en el USB no se toca."
+
 msgid "Descending"
 msgstr "Descendente"
 
-msgid "games,"
-msgstr "juegos,"
+msgid "Details"
+msgstr "Detalles"
 
-msgid "selected"
-msgstr "seleccionados"
+msgid "Details  Enter"
+msgstr "Detalles  Enter"
 
-msgid "missing"
-msgstr "faltantes"
+msgid "Details of "
+msgstr "Detalles de "
+
+msgid "Detect"
+msgstr "Detectar"
+
+msgid "Do not remove the USB until it finishes."
+msgstr "No saques el USB hasta que termine."
+
+msgid "Done"
+msgstr "Listo"
+
+msgid "Done: 1 game copied and verified"
+msgstr "Listo: 1 juego copiado y verificado"
+
+msgid "Done: {} games copied and verified"
+msgstr "Listo: {} juegos copiados y verificados"
+
+msgid "Download"
+msgstr "Descarga"
+
+msgid "Download folder"
+msgstr "Carpeta de descarga"
+
+msgid "Downloading"
+msgstr "Descargando"
+
+msgid "Downloading at 19.6 MB/s, converting 1 game"
+msgstr "Descargando a 19.6 MB/s, convirtiendo 1 juego"
+
+msgid "Downloading at {} MB/s"
+msgstr "Descargando a {} MB/s"
+
+msgid "Downloads"
+msgstr "Descargas"
+
+msgid "Drop the links to add them"
+msgstr "Suelta los enlaces para agregarlos"
+
+msgid "Eject"
+msgstr "Expulsar"
+
+msgid "Extract"
+msgstr "Extraer"
+
+msgid "Extracting"
+msgstr "Extrayendo"
+
+msgid "Fewer downloads"
+msgstr "Menos descargas"
+
+msgid "File password (usually on the page where you got the link)"
+msgstr "Contraseña del archivo (suele estar en la página del enlace)"
+
+msgid "Files deleted from this computer"
+msgstr "Archivos borrados de esta computadora"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "Free now"
+msgstr "Libre ahora"
+
+msgid "Free space on the drive after copying"
+msgstr "Espacio en la unidad después de copiar"
+
+msgid "Frequently asked questions"
+msgstr "Preguntas frecuentes"
+
+msgid "GB free after copying. Nothing is deleted or replaced."
+msgstr "GB libres después de copiar. No se borra ni se reemplaza nada."
+
+msgid "GOD goes to the Content folder on the USB; the game folder goes to Games"
+msgstr "GOD va a la carpeta Content del USB; la carpeta del juego va a Games"
+
+msgid "Game"
+msgstr "Juego"
+
+msgid "Games"
+msgstr "Juegos"
+
+msgid "Got it"
+msgstr "Entendido"
+
+msgid "Guide"
+msgstr "Guía"
+
+msgid "Has cover"
+msgstr "Con carátula"
+
+msgid "How do I set the cover?"
+msgstr "¿Cómo pongo la carátula?"
+
+msgid "How many files download at the same time"
+msgstr "Cuántos archivos se descargan a la vez"
+
+msgid "How to get a game to the console"
+msgstr "Cómo pasar un juego a la consola"
+
+msgid "I run out of space on the computer"
+msgstr "Me quedo sin espacio en la computadora"
+
+msgid "ISO images"
+msgstr "Imágenes ISO"
+
+msgid "Identifying"
+msgstr "Identificando"
+
+msgid "Identifying the game"
+msgstr "Identificando el juego"
+
+msgid "Ignore"
+msgstr "Ignorar"
+
+msgid "In Aurora, check that the Games folder on the USB is one of the folders it searches for games. Games converted to GOD go in the Content folder."
+msgstr "En Aurora, revisa que la carpeta Games del USB esté entre las rutas donde busca juegos. Los juegos convertidos a GOD van en la carpeta Content."
+
+msgid "In Covers, choose the game and an image. When you copy the game, the cover goes to the Caratulas folder on the USB, so you can install it in Aurora."
+msgstr "En Carátulas, elige el juego y una imagen. Al copiar el juego, la carátula queda en la carpeta Caratulas del USB para instalarla en Aurora."
+
+msgid "In progress"
+msgstr "En curso"
+
+msgid "Incomplete game"
+msgstr "Juego incompleto"
+
+msgid "Internet Archive does not have that file"
+msgstr "Internet Archive no tiene ese archivo"
+
+msgid "It asks for a password"
+msgstr "Me pide una contraseña"
+
+msgid "It downloads, extracts and gets ready on its own. You can close the window: it continues where it stopped."
+msgstr "Se descarga, se extrae y se prepara solo. Puedes cerrar la ventana: después sigue donde quedó."
+
+msgid "It has to be formatted as FAT32. Nothing it holds will be deleted or replaced."
+msgstr "Tiene que estar en formato FAT32. Nada de lo que contenga se borrará ni reemplazará."
+
+msgid "It is the password of the compressed file. It is usually on the page where you got the link. Type it above the list and tap Extract."
+msgstr "Es la contraseña del archivo comprimido. Suele estar en la página de donde sacaste el enlace. Escríbela arriba de la lista y toca Extraer."
+
+msgid "Keep as folder"
+msgstr "Dejar como carpeta"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Link"
+msgstr "Enlace"
+
+msgid "Looking up the file in the link…"
+msgstr "Buscando el archivo del enlace…"
+
+msgid "Missing 3.2 GB"
+msgstr "Faltan 3.2 GB"
+
+msgid "More downloads"
+msgstr "Más descargas"
+
+msgid "Must be FAT32"
+msgstr "Tiene que ser FAT32"
+
+msgid "My USB says it has to be FAT32"
+msgstr "Mi USB dice que tiene que ser FAT32"
+
+msgid "My games"
+msgstr "Mis juegos"
+
+msgid "No USB"
+msgstr "Sin USB"
+
+msgid "No connection, it retries on its own"
+msgstr "Sin conexión, se reintenta sola"
+
+msgid "No cover"
+msgstr "Sin carátula"
+
+msgid "No game was found"
+msgstr "No se encontró ningún juego"
+
+msgid "No games match"
+msgstr "No hay juegos que coincidan"
+
+msgid "No internet connection"
+msgstr "Sin conexión a internet"
+
+msgid "Not enough space"
+msgstr "No hay espacio suficiente"
+
+msgid "Not enough space: "
+msgstr "No hay suficiente espacio: "
+
+msgid "Not on the USB"
+msgstr "Faltan en el USB"
+
+msgid "Only from the list"
+msgstr "Solo de la lista"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Open the game folder"
+msgstr "Abrir la carpeta del juego"
+
+msgid "Password needed"
+msgstr "Falta la contraseña"
+
+msgid "Paste link"
+msgstr "Pegar enlace"
+
+msgid "Paste the link"
+msgstr "Pega el enlace"
+
+msgid "Paste your game links here"
+msgstr "Pega aquí los enlaces de tus juegos"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Pause all"
+msgstr "Pausar todo"
+
+msgid "Paused"
+msgstr "En pausa"
+
+msgid "Polaris is already open in another window"
+msgstr "Polaris ya está abierto en otra ventana"
+
+msgid "Preparing the copy"
+msgstr "Preparando la copia"
+
+msgid "Press Esc to clear the search, or choose All."
+msgstr "Pulsa Esc para borrar la búsqueda, o elige Todos."
+
+msgid "Progress"
+msgstr "Progreso"
+
+msgid "Ready"
+msgstr "Listos"
+
+msgid "Ready to copy"
+msgstr "Listo para copiar"
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "Remove from list"
+msgstr "Quitar de la lista"
+
+msgid "Remove these "
+msgstr "¿Quitar estos "
+
+msgid "Remove this game?"
+msgstr "¿Quitar este juego?"
+
+msgid "Removed from the list. The files stay in the download folder"
+msgstr "Quitado de la lista. Los archivos siguen en la carpeta de descarga"
+
+msgid "Resume"
+msgstr "Reanudar"
+
+msgid "Resume all"
+msgstr "Reanudar todo"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Retry all"
+msgstr "Reintentar todos"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Sections"
+msgstr "Secciones"
+
+msgid "Select all"
+msgstr "Seleccionar todo"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Simultaneous downloads"
+msgstr "Descargas simultáneas"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Sort by "
+msgstr "Ordenar por "
+
+msgid "Source"
+msgstr "Origen"
+
+msgid "Speed"
+msgstr "Velocidad"
+
+msgid "Start download"
+msgstr "Descargar"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Step "
+msgstr "Paso "
+
+msgid "Still in use. Pause it or wait for it to finish before deleting it"
+msgstr "Todavía se está usando. Pausa o espera a que termine para borrarlo"
+
+msgid "Take it to the console"
+msgstr "Llévalo a la consola"
+
+msgid "Tap Eject before you unplug the USB. Connect it to the console and look for the game in Aurora."
+msgstr "Toca Expulsar antes de sacar el USB. Conéctalo a la consola y busca el juego en Aurora."
+
+msgid "Tap Retry. If it fails again, check the reason in Details: most often the file is no longer on the server."
+msgstr "Toca Reintentar. Si vuelve a fallar, mira el motivo en Detalles: lo más común es que el archivo ya no esté en el servidor."
+
+msgid "Tap to open it"
+msgstr "Toca para abrirlo"
+
+msgid "That MediaFire link is not for a file"
+msgstr "Ese enlace de MediaFire no es de un archivo"
+
+msgid "That Pixeldrain link is not for a file"
+msgstr "Ese enlace de Pixeldrain no es de un archivo"
+
+msgid "That does not look like a link. Copy the address that starts with https://"
+msgstr "Eso no parece un enlace. Copia la dirección que empieza con https://"
+
+msgid "That image could not be used"
+msgstr "Esa imagen no se pudo usar"
+
+msgid "That is not a valid link"
+msgstr "Eso no es un enlace válido"
+
+msgid "That link is not valid"
+msgstr "Ese enlace no es válido"
+
+msgid "That was already in the list"
+msgstr "Eso ya estaba en la lista"
+
+msgid "The ISO is damaged or incomplete"
+msgstr "El ISO está dañado o incompleto"
+
+msgid "The USB already has something different with that name; it was not touched"
+msgstr "En el USB ya hay algo distinto con ese nombre; no se tocó"
+
+msgid "The USB is no longer connected"
+msgstr "El USB ya no está conectado"
+
+msgid "The USB is write-protected"
+msgstr "El USB está protegido contra escritura"
+
+msgid "The USB saved the data wrongly: it may be failing"
+msgstr "El USB guardó mal los datos: puede estar fallando"
+
+msgid "The USB was disconnected. Connect it again and copy once more: it continues where it stopped"
+msgstr "El USB se desconectó. Conéctalo otra vez y copia de nuevo: sigue donde quedó"
+
+msgid "The console only reads that format. Format it as FAT32 with the system disk tool. Formatting erases everything on it."
+msgstr "La consola solo lee ese formato. Dale formato FAT32 con la herramienta de discos del sistema. Formatear borra todo lo que tiene."
+
+msgid "The file changed: tap Retry to download it again"
+msgstr "El archivo cambió: toca Reintentar para bajarlo de nuevo"
+
+msgid "The file is no longer on the server"
+msgstr "El archivo ya no está en el servidor"
+
+msgid "The game does not show up on the console"
+msgstr "El juego no aparece en la consola"
+
+msgid "The game is damaged or incomplete"
+msgstr "El juego está dañado o incompleto"
+
+msgid "The link is a web page, not a file"
+msgstr "El enlace es una página, no un archivo"
+
+msgid "The server does not allow resuming a cut download: tap Retry"
+msgstr "El servidor no permite seguir una descarga cortada: toca Reintentar"
+
+msgid "The server does not let the file be downloaded"
+msgstr "El servidor no deja bajar el archivo"
+
+msgid "There are no games yet"
+msgstr "Todavía no hay juegos"
+
+msgid "There was a problem"
+msgstr "Hubo un problema"
+
+msgid "Tick it to copy it"
+msgstr "Márcalo para copiarlo"
+
+msgid "Tick or untick"
+msgstr "Marcar o desmarcar"
+
+msgid "Tick the games you want below"
+msgstr "Marca los juegos que quieras abajo"
+
+msgid "Time left"
+msgstr "Falta"
+
+msgid "Verifying"
+msgstr "Verificando"
+
+msgid "Wait"
+msgstr "Espera"
+
+msgid "Waiting"
+msgstr "En espera"
+
+msgid "What each symbol means"
+msgstr "Qué significa cada símbolo"
+
+msgid "What was downloaded is not the file: tap Retry"
+msgstr "Lo que se bajó no es el archivo: toca Reintentar"
+
+msgid "When a game is already on the USB, tick it, tap Remove and choose Delete the files."
+msgstr "Cuando un juego ya esté en el USB, márcalo, toca Quitar y elige Borrar los archivos."
+
+msgid "When a game is ready, it shows up here."
+msgstr "Cuando un juego esté listo, aparecerá aquí."
+
+msgid "Where do I copy the games?"
+msgstr "¿Dónde copio los juegos?"
+
+msgid "Will be copied"
+msgstr "Se copiará"
+
+msgid "With problems"
+msgstr "Con problemas"
+
+msgid "Write-protected"
+msgstr "Protegido contra escritura"
+
+msgid "Wrong password"
+msgstr "Contraseña incorrecta"
+
+msgid "You can remove the USB now"
+msgstr "Ya puedes sacar el USB"
+
+msgid "Your first game, in four steps"
+msgstr "Tu primer juego, en cuatro pasos"
+
+msgid "{} GB free on this computer"
+msgstr "{} GB libres en este equipo"
+

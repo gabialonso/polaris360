@@ -1,6 +1,7 @@
 //! Links of the form `polaris360:https://…`, which any page can offer. Nothing is looked up or
 //! downloaded until the user accepts.
 
+use crate::i18n::t;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use anyhow::Result;
@@ -58,7 +59,7 @@ fn listen(app: &App, links: Receiver<String>) {
                     }
                     app.invoke_show_offers(model(offers));
                 } else if !link.is_empty() {
-                    app.set_notice("Ese enlace no es válido".into());
+                    app.set_notice(t("That link is not valid").into());
                     app.set_notice_bad(true);
                 }
                 if i > 0 {

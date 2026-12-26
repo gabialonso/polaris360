@@ -1,3 +1,4 @@
+use crate::i18n::t;
 use crate::{Drive, State, table::Game};
 use slint::Image;
 
@@ -42,7 +43,7 @@ pub fn games(extra: usize) -> Vec<Game> {
         progress: -1.0,
         step: 6,
         state: State::Ready,
-        status: "Listo para copiar".into(),
+        status: t("Ready to copy").into(),
         in_library: true,
         ..Game::default()
     };
@@ -66,55 +67,55 @@ pub fn games(extra: usize) -> Vec<Game> {
                 title_id: "FFED07A1".into(),
                 speed: "148 MB/s".into(),
                 time_left: "20 s".into(),
-                ..queued("Gravel 40", 6.8, "ISO", 4, 0.62, "Convirtiendo")
+                ..queued("Gravel 40", 6.8, "ISO", 4, 0.62, t("Converting"))
             },
             "gravel-40"
         ),
         Game {
             speed: "96 MB/s".into(),
             time_left: "40 s".into(),
-            ..queued("Green_Delta.rar", 5.9, "RAR", 2, 0.35, "Extrayendo")
+            ..queued("Green_Delta.rar", 5.9, "RAR", 2, 0.35, t("Extracting"))
         },
         Game {
             speed: "11.4 MB/s".into(),
             time_left: "3 min".into(),
-            ..queued("North_Harbor.part1.rar", 7.3, "RAR", 1, 0.71, "Descargando")
+            ..queued(
+                "North_Harbor.part1.rar",
+                7.3,
+                "RAR",
+                1,
+                0.71,
+                t("Downloading"),
+            )
         },
         Game {
             speed: "8.2 MB/s".into(),
             time_left: "7 min".into(),
-            ..queued("Dry_Valley.7z", 4.4, "7Z", 1, 0.18, "Descargando")
+            ..queued("Dry_Valley.7z", 4.4, "7Z", 1, 0.18, t("Downloading"))
         },
         art!(
             Game {
                 title_id: "FFED0E15".into(),
                 time_left: "1 min".into(),
-                ..queued("Sunken Light", 4.9, "GOD", 3, 0.8, "Identificando")
+                ..queued("Sunken Light", 4.9, "GOD", 3, 0.8, t("Identifying"))
             },
             "sunken-light"
         ),
         art!(
             failed(Game {
                 title_id: "FFED0977".into(),
-                ..queued("Orbit Nine", 7.6, "ISO", 4, 0.0, "Faltan 3.2 GB")
+                ..queued("Orbit Nine", 7.6, "ISO", 4, 0.0, t("Missing 3.2 GB"))
             }),
             "orbit-nine"
         ),
         failed(Game {
             locked: true,
-            ..queued(
-                "Quiet_Island.rar",
-                3.7,
-                "RAR",
-                2,
-                0.0,
-                "Falta la contraseña",
-            )
+            ..queued("Quiet_Island.rar", 3.7, "RAR", 2, 0.0, t("Password needed"))
         }),
         Game {
             state: State::Waiting,
             progress: -1.0,
-            ..queued("Moon_Track.zip", 5.1, "ZIP", 1, 0.0, "En espera")
+            ..queued("Moon_Track.zip", 5.1, "ZIP", 1, 0.0, t("Waiting"))
         },
         art!(
             ready("Night Workshop", "FFED07F4", 5.4, "GOD"),
@@ -174,7 +175,7 @@ pub fn drives() -> Vec<Drive> {
         },
         Drive {
             name: "BACKUP".into(),
-            problem: "Tiene que ser FAT32".into(),
+            problem: t("Must be FAT32").into(),
             ..Drive::default()
         },
     ]

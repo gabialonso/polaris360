@@ -20,17 +20,17 @@ component Note inherits Text {
 // The whole process as numbered cards, side by side.
 export component Steps inherits HorizontalLayout {
     property <[Step]> steps: [
-        { icon: Icons.link, title: "Pegá el enlace", text: "Copiá el enlace de tu juego y tocá Pegar enlace. Sirven MediaFire, Pixeldrain, Internet Archive y enlaces directos." },
-        { icon: Icons.download, title: "Esperá", text: "Se descarga, se extrae y se prepara solo. Podés cerrar la ventana: después sigue donde quedó." },
-        { icon: Icons.usb, title: "Copialo al USB", text: "Conectá un USB en FAT32, marcá los juegos listos y tocá Copiar. No se borra nada de lo que ya tenés." },
-        { icon: Icons.eject, title: "Llevalo a la consola", text: "Tocá Expulsar antes de sacar el USB. Conectalo a la consola y buscá el juego en Aurora." },
+        { icon: Icons.link, title: @tr("Paste the link"), text: @tr("Copy the link to your game and tap Paste link. MediaFire, Pixeldrain, Internet Archive and direct links work.") },
+        { icon: Icons.download, title: @tr("Wait"), text: @tr("It downloads, extracts and gets ready on its own. You can close the window: it continues where it stopped.") },
+        { icon: Icons.usb, title: @tr("Copy it to the USB"), text: @tr("Connect a USB drive formatted as FAT32, tick the games that are ready and tap Copy. Nothing you already have is deleted.") },
+        { icon: Icons.eject, title: @tr("Take it to the console"), text: @tr("Tap Eject before you unplug the USB. Connect it to the console and look for the game in Aurora.") },
     ];
     spacing: 14px;
     for step[i] in steps: Panel {
         horizontal-stretch: 1;
         preferred-width: 0px;
         accessible-role: list-item;
-        accessible-label: "Paso " + (i + 1) + ": " + step.title;
+        accessible-label: @tr("Step ") + (i + 1) + ": " + step.title;
         VerticalLayout {
             padding: 18px;
             spacing: 10px;
@@ -55,31 +55,31 @@ export component Steps inherits HorizontalLayout {
 export component Guide inherits Scroller {
     init => { self.focus(); }
     property <[State]> states: [
-        { mark: Mark.download, tone: Tone.plain, text: "Descargando" },
-        { mark: Mark.extract, tone: Tone.plain, text: "Extrayendo" },
-        { mark: Mark.detect, tone: Tone.plain, text: "Identificando" },
-        { mark: Mark.convert, tone: Tone.plain, text: "Convirtiendo" },
-        { mark: Mark.wait, tone: Tone.plain, text: "En espera" },
-        { mark: Mark.ready, tone: Tone.good, text: "Listo para copiar" },
-        { mark: Mark.usb, tone: Tone.good, text: "Ya está en el USB" },
-        { mark: Mark.lock, tone: Tone.bad, text: "Falta la contraseña" },
-        { mark: Mark.alert, tone: Tone.bad, text: "Hubo un problema" },
+        { mark: Mark.download, tone: Tone.plain, text: @tr("Downloading") },
+        { mark: Mark.extract, tone: Tone.plain, text: @tr("Extracting") },
+        { mark: Mark.detect, tone: Tone.plain, text: @tr("Identifying") },
+        { mark: Mark.convert, tone: Tone.plain, text: @tr("Converting") },
+        { mark: Mark.wait, tone: Tone.plain, text: @tr("Waiting") },
+        { mark: Mark.ready, tone: Tone.good, text: @tr("Ready to copy") },
+        { mark: Mark.usb, tone: Tone.good, text: @tr("Already on the USB") },
+        { mark: Mark.lock, tone: Tone.bad, text: @tr("Password needed") },
+        { mark: Mark.alert, tone: Tone.bad, text: @tr("There was a problem") },
     ];
     property <[Answer]> answers: [
-        { question: "Me pide una contraseña", answer: "Es la del archivo comprimido. Suele estar en la página de donde sacaste el enlace. Escribila arriba de la lista y tocá Extraer." },
-        { question: "Mi USB dice que tiene que ser FAT32", answer: "La consola solo lee ese formato. Formatealo como FAT32 con la herramienta de discos del sistema. Formatear borra todo lo que tiene." },
-        { question: "Una descarga falló", answer: "Tocá Reintentar. Si vuelve a fallar, mirá el motivo en Detalles: lo más común es que el archivo ya no esté en el servidor." },
-        { question: "El juego no aparece en la consola", answer: "En Aurora, revisá que la carpeta Games del USB esté entre las rutas donde busca juegos. Los juegos convertidos a GOD van en la carpeta Content." },
-        { question: "Me quedo sin espacio en la computadora", answer: "Cuando un juego ya esté en el USB, marcalo, tocá Quitar y elegí Borrar los archivos." },
-        { question: "¿Cómo pongo la carátula?", answer: "En Carátulas, elegí el juego y una imagen. Al copiar el juego, la carátula queda en la carpeta Caratulas del USB para instalarla en Aurora." },
+        { question: @tr("It asks for a password"), answer: @tr("It is the password of the compressed file. It is usually on the page where you got the link. Type it above the list and tap Extract.") },
+        { question: @tr("My USB says it has to be FAT32"), answer: @tr("The console only reads that format. Format it as FAT32 with the system disk tool. Formatting erases everything on it.") },
+        { question: @tr("A download failed"), answer: @tr("Tap Retry. If it fails again, check the reason in Details: most often the file is no longer on the server.") },
+        { question: @tr("The game does not show up on the console"), answer: @tr("In Aurora, check that the Games folder on the USB is one of the folders it searches for games. Games converted to GOD go in the Content folder.") },
+        { question: @tr("I run out of space on the computer"), answer: @tr("When a game is already on the USB, tick it, tap Remove and choose Delete the files.") },
+        { question: @tr("How do I set the cover?"), answer: @tr("In Covers, choose the game and an image. When you copy the game, the cover goes to the Caratulas folder on the USB, so you can install it in Aurora.") },
     ];
     VerticalLayout {
         padding-right: 14px;
         spacing: 16px;
         alignment: start;
-        Heading { text: "Cómo pasar un juego a la consola"; }
+        Heading { text: @tr("How to get a game to the console"); }
         Steps {}
-        Heading { text: "Qué significa cada símbolo"; }
+        Heading { text: @tr("What each symbol means"); }
         Panel {
             VerticalLayout {
                 padding: 18px;
@@ -95,7 +95,7 @@ export component Guide inherits Scroller {
                 }
             }
         }
-        Heading { text: "Preguntas frecuentes"; }
+        Heading { text: @tr("Frequently asked questions"); }
         for item in root.answers: Panel {
             VerticalLayout {
                 padding: 16px;

@@ -47,8 +47,8 @@ component Header inherits Pressable {
     in property <bool> sorted;
     in property <bool> ascending;
     in property <bool> right;
-    accessible-label: "Ordenar por " + self.label;
-    accessible-description: !sorted ? "" : ascending ? "Ascendente" : "Descendente";
+    accessible-label: @tr("Sort by ") + self.label;
+    accessible-description: !sorted ? "" : ascending ? @tr("Ascending") : @tr("Descending");
     HorizontalLayout {
         spacing: 4px;
         alignment: root.right ? end : start;
@@ -87,7 +87,7 @@ export component GameTable inherits FocusScope {
     property <int> page: max(1, floor(list.height / row-height) - 1);
 
     accessible-role: table;
-    accessible-label: "Juegos";
+    accessible-label: @tr("Games");
     accessible-item-count: rows.length;
     accessible-delegate-focus: current;
 
@@ -134,7 +134,7 @@ export component GameTable inherits FocusScope {
                 spacing: 14px;
                 Pressable {
                     width: 20px;
-                    label: "Seleccionar todo";
+                    label: @tr("Select all");
                     accessible-role: checkbox;
                     accessible-checkable: true;
                     accessible-checked: root.all-ticked;
@@ -142,9 +142,9 @@ export component GameTable inherits FocusScope {
                     Tick { on: root.all-ticked; }
                 }
                 Rectangle { width: 34px; }
-                Header { label: "Juego"; sorted: root.has-sort && root.sorted == Column.name; ascending: root.ascending; clicked => { root.sort(Column.name); } horizontal-stretch: 1; }
-                Header { label: "Estado"; sorted: root.has-sort && root.sorted == Column.status; ascending: root.ascending; clicked => { root.sort(Column.status); } width: root.status-width; }
-                Header { label: "Tamaño"; right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; clicked => { root.sort(Column.size); } width: root.size-width; }
+                Header { label: @tr("Game"); sorted: root.has-sort && root.sorted == Column.name; ascending: root.ascending; clicked => { root.sort(Column.name); } horizontal-stretch: 1; }
+                Header { label: @tr("Status"); sorted: root.has-sort && root.sorted == Column.status; ascending: root.ascending; clicked => { root.sort(Column.status); } width: root.status-width; }
+                Header { label: @tr("Size"); right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; clicked => { root.sort(Column.size); } width: root.size-width; }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
         }

@@ -1,5 +1,6 @@
 //! Runs the slow work on its own threads. The window only reads `Live` and the queue.
 
+use crate::i18n::{self, t};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -142,7 +143,7 @@ impl Engine {
         let links = links(text);
         if links.is_empty() {
             self.say(
-                "Eso no parece un enlace. Copiá la dirección que empieza con https://",
+                t("That does not look like a link. Copy the address that starts with https://"),
                 true,
             );
             return Ok(());
@@ -167,13 +168,13 @@ impl Engine {
             }
             if let Some(error) = errors.first() {
                 let count = if links.len() > 1 {
-                    format!(" ({} de {} enlaces)", errors.len(), links.len())
+                    i18n::fill(" ({} of {} links)", &[&errors.len(), &links.len()])
                 } else {
                     String::new()
                 };
                 say(&live, format!("{error}{count}"), true);
             } else if new == 0 && known > 0 {
-                say(&live, "Eso ya estaba en la lista", false);
+                say(&live, t("That was already in the list"), false);
             }
         });
         Ok(())
@@ -198,7 +199,7 @@ impl Engine {
                 .any(|f| f.dir == dir && f.state == "downloading");
         if delete && busy {
             self.say(
-                "Todavía se está usando. Pausá o esperá a que termine para borrarlo",
+                t("Still in use. Pause it or wait for it to finish before deleting it"),
                 true,
             );
             return Ok(());
@@ -207,8 +208,8 @@ impl Engine {
         if delete && dir.exists() {
             let (dir, live) = (dir.to_owned(), self.live.clone());
             thread::spawn(move || match fs::remove_dir_all(&dir) {
-                Ok(()) => say(&live, "Archivos borrados de esta computadora", false),
-                Err(_) => say(&live, "No se pudieron borrar todos los archivos", true),
+                Ok(()) => say(&live, t("Files deleted from this computer"), false),
+                Err(_) => say(&live, t("Could not delete all the files"), true),
             });
         }
         Ok(())
@@ -242,7 +243,7 @@ impl Engine {
         self.cancel = Arc::default();
         let (live, cancel) = (self.live.clone(), self.cancel.clone());
         // Before the thread starts, so that the window never sees it halfway.
-        self.live().copying = Some((0.0, "Preparando la copia".into()));
+        self.live().copying = Some((0.0, t("Preparing the copy").into()));
         self.copy = Some(thread::spawn(move || {
             let sizes = jobs
                 .iter()
@@ -258,9 +259,9 @@ impl Engine {
                         size = progress.total;
                         let part = (before + progress.done) as f32 / total as f32;
                         let doing = if progress.verifying {
-                            "Verificando"
+                            t("Verifying")
                         } else {
-                            "Copiando"
+                            t("Copying")
                         };
                         lock(&live).copying = Some((part, format!("{doing} {name}")));
                         !cancel.load(Ordering::Relaxed)
@@ -277,9 +278,9 @@ impl Engine {
             live.copying = None;
             live.changes += 1;
             live.notice = Some(match result {
-                Ok(()) if copied == 1 => ("Listo: 1 juego copiado y verificado".into(), false),
+                Ok(()) if copied == 1 => (t("Done: 1 game copied and verified").into(), false),
                 Ok(()) => (
-                    format!("Listo: {copied} juegos copiados y verificados"),
+                    i18n::fill("Done: {} games copied and verified", &[&copied]),
                     false,
                 ),
                 Err((name, err)) => (format!("{name}: {}", friendly(&format!("{err:#}"))), true),
@@ -294,7 +295,7 @@ impl Engine {
             if polaris_usb::mount(&drive).is_err() {
                 say(
                     &live,
-                    "No se pudo abrir el USB. Abrilo desde el administrador de archivos",
+                    t("Could not open the USB. Open it from the file manager"),
                     true,
                 );
             }
@@ -304,10 +305,10 @@ impl Engine {
     pub fn eject(&self, drive: Drive) {
         let live = self.live.clone();
         thread::spawn(move || match polaris_usb::eject(&drive) {
-            Ok(()) => say(&live, "Ya podés sacar el USB", false),
+            Ok(()) => say(&live, t("You can remove the USB now"), false),
             Err(_) => say(
                 &live,
-                "No se pudo expulsar: otro programa está usando el USB",
+                t("Could not eject: another program is using the USB"),
                 true,
             ),
         });
@@ -321,11 +322,11 @@ impl Engine {
                 let text = folder.to_str().context("the folder must be UTF-8")?;
                 queue.set_setting("folder", text)
             };
-            if portal::pick("Carpeta de descarga", true)
+            if portal::pick(t("Download folder"), true)
                 .and_then(save)
                 .is_err()
             {
-                say(&live, "No se pudo cambiar la carpeta", true);
+                say(&live, t("Could not change the folder"), true);
             }
         });
         Ok(())
@@ -334,13 +335,13 @@ impl Engine {
     /// Asks for an image and makes the cover of a game with it, replacing the previous one.
     pub fn choose_cover(&self, title_id: u32) {
         let (dir, live) = (self.data_dir.clone(), self.live.clone());
-        thread::spawn(move || match portal::pick("Imagen de la carátula", false) {
+        thread::spawn(move || match portal::pick(t("Cover image"), false) {
             Ok(None) => {}
             Ok(Some(image)) => match make_cover(&dir, title_id, &image) {
                 Ok(()) => draw(&dir, title_id, &live),
-                Err(_) => say(&live, "Esa imagen no se pudo usar", true),
+                Err(_) => say(&live, t("That image could not be used"), true),
             },
-            Err(_) => say(&live, "No se pudo abrir el selector de archivos", true),
+            Err(_) => say(&live, t("Could not open the file picker"), true),
         });
     }
 

@@ -8,9 +8,9 @@ A desktop app for copying games to a USB drive: paste links, pick the drive, cop
 It is plain on purpose, so that someone who has never done this can use it: a dark window, flat panels and one main action per screen. The Guide page explains the process and the symbols. It is made for mouse and keyboard, not for a gamepad.
 
 Real screens: [`screenshots`](screenshots). Icon: [`brand/icon.svg`](brand/icon.svg).
-The drawings that came before are in [`mockups/desktop-en`](mockups/desktop-en), and a brighter first version in [`mockups/desktop-v1`](mockups/desktop-v1). They also show a language setting and a cover editor with zoom, which are not built.
+The drawings that came before are in [`mockups/desktop-en`](mockups/desktop-en), and a brighter first version in [`mockups/desktop-v1`](mockups/desktop-v1). They also show a cover editor with zoom, which is not built.
 
-The interface is in Spanish. This document uses English names: Queue is *Descargas*, Library is *Mis juegos*, Covers is *Carátulas*, Copy to USB is *Copiar al USB*, Settings is *Ajustes*, Guide is *Guía*.
+The interface is in Spanish by default, or in English (Settings → Language). This document uses English names: Queue is *Descargas*, Library is *Mis juegos*, Covers is *Carátulas*, Copy to USB is *Copiar al USB*, Settings is *Ajustes*, Guide is *Guía*.
 
 ## Colors
 
@@ -118,7 +118,7 @@ A panel over the list with a coloured edge. Only one is open at a time: remove, 
 - **Library:** finished games. Filters: All, Not on the USB. Copy to USB is over the list.
 - **Covers:** the same games. Filters: All, No cover. One button, Choose image, which replaces the cover.
 - **Copy to USB:** one card per drive; one that cannot be used says why. A bar shows used space, what will be copied and what is left. Nothing on the drive is deleted or replaced, and the page says so.
-- **Settings:** download folder, and one closed row, Advanced options.
+- **Settings:** download folder, language (Español or English), and one closed row, Advanced options.
 - **Guide:** the four steps, what each symbol means, and common questions.
 - **Details:** speed, time left, size, format, TitleID and source, only when known; the engine's own words when something fails. Two buttons: Cover and Folder.
 
@@ -165,7 +165,7 @@ Everything else is instant. With the system's *reduce motion*, these are too; it
 ### Do
 - **Do** keep one main action per screen, in solid lime.
 - **Do** make every action work from the keyboard, with a visible focus.
-- **Do** write short and plain: "Copy to USB", not "Export"; "Ready", not "Completed"; "Password needed", not "Authentication required". Spanish uses voseo (*Pegá*, *Elegí*).
+- **Do** write short and plain: "Copy to USB", not "Export"; "Ready", not "Completed"; "Password needed", not "Authentication required". Spanish texts are neutral Spanish, without voseo (*Pega*, *Elige*).
 - **Do** say what happened and what to do next when something fails.
 
 ### Don't

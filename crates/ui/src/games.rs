@@ -1,5 +1,6 @@
 //! Turns the queue into the rows of the window: one per download, one per game once it is ready.
 
+use crate::i18n::t;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -8,7 +9,7 @@ use polaris_core::{File, Group};
 use crate::{State, engine::Live, table::Game};
 
 const GB: f32 = 1e9;
-const UNKNOWN: &str = "Algo falló";
+const UNKNOWN: &str = "Something failed";
 
 pub fn games(files: Vec<File>, groups: Vec<Group>, live: &Live, paused: bool) -> Vec<Game> {
     let mut groups: BTreeMap<_, _> = groups.into_iter().map(|g| (g.dir.clone(), g)).collect();
@@ -70,9 +71,9 @@ fn ready(game: &polaris_core::Game, group: &Group, files: &[File], live: &Live) 
         step: 6,
         state: if usable { State::Ready } else { State::Failed },
         status: if usable {
-            "Listo para copiar"
+            t("Ready to copy")
         } else {
-            "Juego incompleto"
+            t("Incomplete game")
         }
         .into(),
         in_library: usable,
@@ -123,9 +124,9 @@ fn pending(files: &[File], group: Option<&Group>, live: &Live, paused: bool) -> 
         let done = finished.filter_map(|file| file.size).sum::<u64>()
             + active().map(|&(done, _)| done).sum::<u64>();
         if paused {
-            set(State::Paused, "En pausa");
+            set(State::Paused, t("Paused"));
         } else if active().next().is_some() || files.iter().any(|f| f.state == "downloading") {
-            set(State::Working, "Descargando");
+            set(State::Working, t("Downloading"));
             if total > 0 {
                 row.progress = done as f32 / total as f32;
             }
@@ -134,9 +135,9 @@ fn pending(files: &[File], group: Option<&Group>, live: &Live, paused: bool) -> 
                 row.time_left = duration(total.saturating_sub(done) / speed);
             }
         } else if files.iter().any(|file| file.message.is_some()) {
-            set(State::Waiting, "Sin conexión, se reintenta solo");
+            set(State::Waiting, t("No connection, it retries on its own"));
         } else {
-            set(State::Waiting, "En espera");
+            set(State::Waiting, t("Waiting"));
         }
     } else if let Some(group) = group {
         row.step = match group.step.as_str() {
@@ -150,16 +151,16 @@ fn pending(files: &[File], group: Option<&Group>, live: &Live, paused: bool) -> 
                 row.locked = true;
                 row.state = State::Failed;
                 row.status = if message.starts_with("wrong") {
-                    "Contraseña incorrecta"
+                    t("Wrong password")
                 } else {
-                    "Falta la contraseña"
+                    t("Password needed")
                 }
                 .into();
             }
             "error" => {
                 let status = match friendly(&message) {
                     unknown if unknown == UNKNOWN && group.step == "extract" => {
-                        "No se pudo extraer: el archivo está dañado".into()
+                        t("Could not extract: the file is damaged").into()
                     }
                     status => status,
                 };
@@ -169,23 +170,23 @@ fn pending(files: &[File], group: Option<&Group>, live: &Live, paused: bool) -> 
             "done" => {
                 row.step = 3;
                 row.state = State::Failed;
-                row.status = "No se encontró ningún juego".into();
+                row.status = t("No game was found").into();
             }
             "working" => {
                 let status = match group.step.as_str() {
-                    "extract" => "Extrayendo",
-                    "detect" => "Identificando el juego",
-                    _ => "Convirtiendo",
+                    "extract" => t("Extracting"),
+                    "detect" => t("Identifying the game"),
+                    _ => t("Converting"),
                 };
                 set(State::Working, status);
             }
-            _ if paused => set(State::Paused, "En pausa"),
-            _ => set(State::Waiting, "En espera"),
+            _ if paused => set(State::Paused, t("Paused")),
+            _ => set(State::Waiting, t("Waiting")),
         }
     } else if paused {
-        set(State::Paused, "En pausa");
+        set(State::Paused, t("Paused"));
     } else {
-        set(State::Waiting, "En espera");
+        set(State::Waiting, t("Waiting"));
     }
     row
 }
@@ -203,69 +204,80 @@ pub fn friendly(message: &str) -> String {
     // What follows names files, which could contain anything.
     let message = message.split(". To start over").next().unwrap_or_default();
     let known = [
-        ("not enough space", "No hay espacio suficiente"),
-        ("web page", "El enlace es una página, no un archivo"),
-        ("must be http", "Eso no es un enlace válido"),
-        ("not a valid URL", "Eso no es un enlace válido"),
-        ("spaces or control", "Eso no es un enlace válido"),
+        ("not enough space", t("Not enough space")),
+        ("web page", t("The link is a web page, not a file")),
+        ("must be http", t("That is not a valid link")),
+        ("not a valid URL", t("That is not a valid link")),
+        ("spaces or control", t("That is not a valid link")),
         (
             "is not a MediaFire",
-            "Ese enlace de MediaFire no es de un archivo",
+            t("That MediaFire link is not for a file"),
         ),
         (
             "is not a Pixeldrain",
-            "Ese enlace de Pixeldrain no es de un archivo",
+            t("That Pixeldrain link is not for a file"),
         ),
-        ("Internet Archive", "Internet Archive no tiene ese archivo"),
-        ("responded 404", "El archivo ya no está en el servidor"),
-        ("responded 410", "El archivo ya no está en el servidor"),
-        ("responded 403", "El servidor no deja bajar el archivo"),
-        ("could not connect", "No se pudo conectar con el servidor"),
-        ("no connection", "Sin conexión a internet"),
+        (
+            "Internet Archive",
+            t("Internet Archive does not have that file"),
+        ),
+        ("responded 404", t("The file is no longer on the server")),
+        ("responded 410", t("The file is no longer on the server")),
+        (
+            "responded 403",
+            t("The server does not let the file be downloaded"),
+        ),
+        ("could not connect", t("Could not connect to the server")),
+        ("no connection", t("No internet connection")),
         (
             "changed on the server",
-            "El archivo cambió: tocá Reintentar para bajarlo de nuevo",
+            t("The file changed: tap Retry to download it again"),
         ),
-        ("truncated ISO", "El ISO está dañado o incompleto"),
-        ("invalid ISO", "El ISO está dañado o incompleto"),
-        ("corrupt ISO", "El ISO está dañado o incompleto"),
+        ("truncated ISO", t("The ISO is damaged or incomplete")),
+        ("invalid ISO", t("The ISO is damaged or incomplete")),
+        ("corrupt ISO", t("The ISO is damaged or incomplete")),
         (
             "support resuming",
-            "El servidor no permite seguir una descarga cortada: tocá Reintentar",
+            t("The server does not allow resuming a cut download: tap Retry"),
         ),
         (
             "expected ",
-            "Lo que se bajó no es el archivo: tocá Reintentar",
+            t("What was downloaded is not the file: tap Retry"),
         ),
-        ("another Polaris", "Polaris ya está abierto en otra ventana"),
+        (
+            "another Polaris",
+            t("Polaris is already open in another window"),
+        ),
         (
             "could not run",
-            "Falta instalar un programa (aria2, 7zip o unar)",
+            t("A program is missing: install aria2, 7zip or unar"),
         ),
-        ("missing part", "Falta una parte del archivo"),
-        ("default.x", "El juego está dañado o incompleto"),
+        ("missing part", t("A part of the file is missing")),
+        ("default.x", t("The game is damaged or incomplete")),
         (
             "disconnected",
-            "El USB se desconectó. Volvé a conectarlo y copiá otra vez: sigue donde quedó",
+            t(
+                "The USB was disconnected. Connect it again and copy once more: it continues where it stopped",
+            ),
         ),
-        ("no longer connected", "El USB ya no está conectado"),
+        ("no longer connected", t("The USB is no longer connected")),
         (
             "already exists and is different",
-            "En el USB ya hay algo distinto con ese nombre; no se tocó",
+            t("The USB already has something different with that name; it was not touched"),
         ),
         (
             "4 GiB or larger",
-            "Tiene un archivo demasiado grande para FAT32. En Ajustes, elegí convertir a GOD",
+            t("A file is too big for FAT32. In Settings, choose to convert to GOD"),
         ),
-        ("read-only", "El USB está protegido contra escritura"),
+        ("read-only", t("The USB is write-protected")),
         (
             "does not match the source",
-            "El USB guardó mal los datos: puede estar fallando",
+            t("The USB saved the data wrongly: it may be failing"),
         ),
-        ("copy cancelled", "Copia cancelada"),
+        ("copy cancelled", t("Copy cancelled")),
     ];
     let found = known.iter().find(|(text, _)| message.contains(text));
-    found.map_or(UNKNOWN, |(_, plain)| plain).into()
+    found.map_or(t(UNKNOWN), |(_, plain)| plain).into()
 }
 
 #[cfg(test)]
@@ -298,7 +310,10 @@ mod tests {
     #[test]
     fn a_download_in_parts_is_one_row() {
         let row = row(&[("done", ""), ("downloading", "")], None, false);
-        assert_eq!((&*row.name, &*row.status), ("a (2 partes)", "Descargando"));
+        assert_eq!(
+            (&*row.name, &*row.status),
+            ("a (2 partes)", t("Downloading"))
+        );
         assert_eq!((row.progress, &*row.time_left), (0.75, "5 s"));
         assert_eq!(row.source, "host.com");
     }
@@ -310,29 +325,25 @@ mod tests {
             (
                 &[("error", "not enough space: 1 bytes left")][..],
                 None,
-                "No hay espacio suficiente",
+                t("Not enough space"),
             ),
             (
                 &[("pending", "no connection")],
                 None,
-                "Sin conexión, se reintenta solo",
+                t("No connection, it retries on its own"),
             ),
             (
                 &done,
                 Some(("extract", "password needed")),
-                "Falta la contraseña",
+                t("Password needed"),
             ),
-            (
-                &done,
-                Some(("detect", "done")),
-                "No se encontró ningún juego",
-            ),
-            (&done, Some(("convert", "working")), "Convirtiendo"),
-            (&done, None, "En espera"),
+            (&done, Some(("detect", "done")), t("No game was found")),
+            (&done, Some(("convert", "working")), t("Converting")),
+            (&done, None, t("Waiting")),
         ] {
             assert_eq!(row(files, group, false).status, status);
         }
-        assert_eq!(row(&[("pending", "")], None, true).status, "En pausa");
+        assert_eq!(row(&[("pending", "")], None, true).status, t("Paused"));
     }
 
     #[test]

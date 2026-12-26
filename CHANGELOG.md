@@ -3,9 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- **Language**: Settings → Language switches the app between Spanish (the default) and English. The texts are in English in the code; the Spanish is in `crates/ui/locales`.
 - `polaris360:https://…` links, so that a web page can offer a file. Nothing is contacted until you accept.
 
 ### Changed
+- The Spanish texts are neutral Spanish (`tú`), no longer voseo.
 - Opening Polaris360 again calls the window that is already open.
 - The window can be as small as 940x460, for laptops with a scaled screen. Questions appear one at a time so that the list stays in sight.
 - Fields, tick boxes, the focus outline and the used space of the drive are easier to see. Only the main button is solid lime.
