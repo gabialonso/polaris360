@@ -475,7 +475,7 @@ fn status(game: &Game, page: Page, ticked: bool) -> (&str, Tone) {
     }
 }
 
-fn mark(game: &Game, page: Page) -> Mark {
+fn mark(game: &Game, page: Page, ticked: bool) -> Mark {
     match game.state {
         _ if game.locked => Mark::Lock,
         State::Failed => Mark::Alert,
@@ -484,6 +484,8 @@ fn mark(game: &Game, page: Page) -> Mark {
         State::Ready if page == Page::Covers && game.thumb.size().width == 0 => Mark::Alert,
         State::Ready if page == Page::Covers => Mark::Ready,
         State::Ready if game.on_usb && page != Page::Queue => Mark::Usb,
+        // A tick here would look like it is already chosen.
+        State::Ready if page == Page::Usb && !ticked => Mark::None,
         State::Ready => Mark::Ready,
         State::Working => match game.step {
             2 => Mark::Extract,
@@ -511,7 +513,7 @@ fn row(game: &Game, page: Page, ticked: bool, current: bool) -> Row {
         size: game.size,
         status: status.into(),
         tone,
-        mark: mark(game, page),
+        mark: mark(game, page, ticked),
         progress: progress(game, page),
         ticked,
         current,
@@ -543,7 +545,7 @@ fn detail(game: &Game, page: Page) -> Detail {
         name: (&game.name).into(),
         status: status.into(),
         tone,
-        mark: mark(game, page),
+        mark: mark(game, page, false),
         progress: progress(game, page),
         step: if page == Page::Queue { game.step } else { -1 },
         message: (&game.message).into(),

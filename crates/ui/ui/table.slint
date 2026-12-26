@@ -4,7 +4,7 @@ import { Label, Icon, Bar, Tick, Pressable } from "widgets.slint";
 
 export enum Tone { plain, good, bad }
 // What a row is doing, as an icon.
-export enum Mark { wait, download, extract, detect, convert, pause, ready, alert, lock, usb }
+export enum Mark { none, wait, download, extract, detect, convert, pause, ready, alert, lock, usb }
 export enum Column { name, size, status }
 
 export struct Row {
@@ -25,6 +25,7 @@ export struct Row {
 export component MarkIcon inherits Icon {
     in property <Mark> mark;
     in property <Tone> tone;
+    visible: mark != Mark.none;
     source: mark == Mark.download ? Icons.download : mark == Mark.extract ? Icons.extract : mark == Mark.detect ? Icons.search : mark == Mark.convert ? Icons.convert : mark == Mark.pause ? Icons.pause : mark == Mark.ready ? Icons.ready : mark == Mark.alert ? Icons.alert : mark == Mark.lock ? Icons.lock : mark == Mark.usb ? Icons.usb : Icons.wait;
     tint: tone == Tone.bad ? Theme.error : tone == Tone.good ? Theme.accent : Theme.text-2;
 }
@@ -123,7 +124,7 @@ export component GameTable inherits FocusScope {
     VerticalLayout {
         Rectangle {
             height: 38px;
-            background: #181d19;
+            background: Theme.bar;
             HorizontalLayout {
                 // Room for the focus outline of the headers.
                 padding-top: 5px;

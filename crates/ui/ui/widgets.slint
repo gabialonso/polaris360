@@ -198,7 +198,7 @@ export component Chip inherits Pressable {
         padding-right: root.pad;
         Label {
             text: root.label;
-            font-size: 16px;
+            font-size: Theme.note;
             font-weight: root.current || root.problem ? 600 : 400;
             color: root.problem ? Theme.error : root.current ? Theme.text : Theme.text-2;
             accessible-role: none;
@@ -208,7 +208,6 @@ export component Chip inherits Pressable {
 
 export component Bar {
     in property <float> value;
-    in property <string> label: "Progreso";
     height: 6px;
     accessible-role: progress-indicator;
     accessible-label: "Progreso";

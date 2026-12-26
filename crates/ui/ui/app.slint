@@ -53,7 +53,7 @@ component DriveCard inherits Pressable {
             Label { text: root.drive.name; font-size: Theme.name; font-weight: 600; accessible-role: none; }
             note := Label {
                 text: root.drive.problem != "" ? root.drive.problem : !root.drive.mounted ? "Tocá para abrirlo" : root.drive.free.to-fixed(1) + " GB libres de " + round(root.drive.capacity) + " GB";
-                font-size: 16px;
+                font-size: Theme.note;
                 color: root.drive.problem != "" ? Theme.error : Theme.text;
                 accessible-role: none;
             }
@@ -279,7 +279,7 @@ export component App inherits Window {
                         alignment: center;
                         spacing: 4px;
                         HorizontalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.box : Theme.text; } }
-                        Label { text: root.drive-index < 0 ? "Sin USB" : round(root.left-after) + " GB"; font-size: 14px; horizontal-alignment: center; color: root.left-after < 0 ? Theme.error : Theme.text; accessible-role: none; }
+                        Label { text: root.drive-index < 0 ? "Sin USB" : round(root.left-after) + " GB"; font-size: Theme.small; horizontal-alignment: center; color: root.left-after < 0 ? Theme.error : Theme.text; accessible-role: none; }
                     }
                 }
                 if !root.compact: Panel {
@@ -293,11 +293,11 @@ export component App inherits Window {
                             VerticalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.box : Theme.text; } }
                             Label { text: root.drive-index < 0 ? "Sin USB" : root.drive.name; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; }
                         }
-                        if root.drive-index < 0: Text { text: "Conectalo para copiar juegos."; font-size: 16px; color: Theme.text-2; wrap: word-wrap; }
+                        if root.drive-index < 0: Text { text: "Conectalo para copiar juegos."; font-size: Theme.note; color: Theme.text-2; wrap: word-wrap; }
                         if root.drive-index >= 0: Capacity { total: root.drive.capacity; used: root.drive.capacity - root.drive.free; selected: root.copy-size; }
                         if root.drive-index >= 0: HorizontalLayout {
-                            Label { text: "Libre ahora"; font-size: 16px; color: Theme.text-2; horizontal-stretch: 1; }
-                            Label { text: root.drive.free.to-fixed(1) + " GB"; font-size: 16px; }
+                            Label { text: "Libre ahora"; font-size: Theme.note; color: Theme.text-2; horizontal-stretch: 1; }
+                            Label { text: root.drive.free.to-fixed(1) + " GB"; font-size: Theme.note; }
                         }
                     }
                 }
@@ -321,7 +321,7 @@ export component App inherits Window {
                     spacing: 12px;
                     VerticalLayout { alignment: center; Icon { source: root.notice-bad ? Icons.alert : Icons.ready; tint: root.notice-bad ? Theme.error : Theme.accent; } }
                     Text { text: root.notice; color: root.notice-bad ? Theme.error : Theme.accent; font-size: Theme.body; font-weight: 600; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; accessible-live-region: polite; }
-                    VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Entendido"; clicked => { root.notice = ""; } } }
+                    VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: "Entendido"; clicked => { root.notice = ""; } } }
                 }
             }
 
@@ -358,7 +358,7 @@ export component App inherits Window {
                             left => { table.focus(); }
                         }
                         Button { height: root.short ? 42px : 50px; label: links.text != "" ? "Descargar" : "Pegar enlace"; tip: links.text != "" ? "Enter" : "Ctrl+V"; icon: links.text != "" ? Icons.download : Icons.link; clicked => { if (links.text != "") { root.send-links(); } else { root.paste-links(); } } }
-                        Button { height: root.short ? 42px : 50px; size: 19px; primary: root.offers.length == 0; icon: Icons.usb; tip: "Ctrl+G"; label: root.copy-count > 0 ? "Copiar al USB (" + root.copy-count + ")" : "Copiar al USB"; clicked => { root.copy(); } }
+                        Button { height: root.short ? 42px : 50px; size: Theme.name; primary: root.offers.length == 0; icon: Icons.usb; tip: "Ctrl+G"; label: root.copy-count > 0 ? "Copiar al USB (" + root.copy-count + ")" : "Copiar al USB"; clicked => { root.copy(); } }
                     }
                 }
 
@@ -493,7 +493,7 @@ export component App inherits Window {
                                     Capacity { total: root.drive.capacity; used: root.drive.capacity - root.drive.free; selected: root.copy-size; height: 12px; }
                                     Label {
                                         text: root.copy-count == 0 ? "Marcá los juegos que quieras abajo" : root.left-after < 0 ? "No hay suficiente espacio: " + (-root.left-after).to-fixed(1) + " GB de más" : root.left-after.to-fixed(1) + " GB libres después de copiar. No se borra ni se reemplaza nada.";
-                                        font-size: 16px;
+                                        font-size: Theme.note;
                                         wrap: word-wrap;
                                         color: root.left-after < 0 ? Theme.error : Theme.text-2;
                                     }
@@ -501,7 +501,7 @@ export component App inherits Window {
                                 VerticalLayout { alignment: center; Button { label: "Expulsar"; icon: Icons.eject; clicked => { root.action(Action.eject); } } }
                                 Button {
                                     height: 50px;
-                                    size: 20px;
+                                    size: Theme.name;
                                     primary: true;
                                     active: root.can-copy;
                                     icon: Icons.usb;
@@ -527,11 +527,11 @@ export component App inherits Window {
                                     Chip { label: chip.label; pad: root.narrow ? 9px : 14px; current: root.current-filter == chip.filter; problem: chip.filter == Filter.problems && root.problem-count > 0; clicked => { root.filter(chip.filter); } }
                                 }
                                 Label { text: root.ticked-here == 0 || root.compact ? "" : root.ticked-here + (root.ticked-here == 1 ? " marcado" : " marcados"); color: Theme.accent; horizontal-alignment: right; horizontal-stretch: 1; }
-                                if root.page == Page.queue && root.active-count > 0: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: root.paused ? "Reanudar" : "Pausar"; bare: !root.wide; icon: root.paused ? Icons.play : Icons.pause; tip: self.label + "  Ctrl+P"; clicked => { root.action(Action.pause); } } }
-                                if root.page == Page.queue && root.problem-count > 0: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Reintentar"; bare: !root.wide; icon: Icons.retry; tip: self.label + "  F5"; clicked => { root.action(Action.retry); } } }
-                                if (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Quitar"; bare: !root.wide; icon: Icons.trash; tip: self.label + "  Supr"; clicked => { root.ask-remove(false); } } }
-                                if root.page == Page.covers: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Elegir imagen"; icon: Icons.covers; active: root.current-row >= 0; clicked => { root.action(Action.change-image); } } }
-                                if !root.wide && root.has-details: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Detalles"; bare: true; icon: Icons.info; tip: "Detalles  Enter"; clicked => { root.details-open = !root.details-open; } } }
+                                if root.page == Page.queue && root.active-count > 0: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: root.paused ? "Reanudar" : "Pausar"; bare: !root.wide; icon: root.paused ? Icons.play : Icons.pause; tip: self.label + "  Ctrl+P"; clicked => { root.action(Action.pause); } } }
+                                if root.page == Page.queue && root.problem-count > 0: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: "Reintentar"; bare: !root.wide; icon: Icons.retry; tip: self.label + "  F5"; clicked => { root.action(Action.retry); } } }
+                                if (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: "Quitar"; bare: !root.wide; icon: Icons.trash; tip: self.label + "  Supr"; clicked => { root.ask-remove(false); } } }
+                                if root.page == Page.covers: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: "Elegir imagen"; icon: Icons.covers; active: root.current-row >= 0; clicked => { root.action(Action.change-image); } } }
+                                if !root.wide && root.has-details: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: "Detalles"; bare: true; icon: Icons.info; tip: "Detalles  Enter"; clicked => { root.details-open = !root.details-open; } } }
                                 VerticalLayout {
                                     alignment: center;
                                     find := Field {

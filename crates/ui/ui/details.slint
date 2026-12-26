@@ -105,8 +105,8 @@ export component Details inherits Panel {
         HorizontalLayout {
             padding-top: 6px;
             spacing: 10px;
-            Button { label: root.action; icon: Icons.covers; size: 16px; horizontal-stretch: 1; clicked => { root.act(); } }
-            Button { label: "Carpeta"; tip: "Abrir la carpeta del juego"; icon: Icons.folder; size: 16px; horizontal-stretch: 1; clicked => { root.open(); } }
+            Button { label: root.action; icon: Icons.covers; size: Theme.note; horizontal-stretch: 1; clicked => { root.act(); } }
+            Button { label: "Carpeta"; tip: "Abrir la carpeta del juego"; icon: Icons.folder; size: Theme.note; horizontal-stretch: 1; clicked => { root.open(); } }
             if root.closable: Button { label: "Cerrar"; bare: true; tip: "Cerrar  Esc"; icon: Icons.close; clicked => { root.close(); } }
         }
     }

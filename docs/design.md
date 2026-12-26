@@ -19,7 +19,7 @@ Near-black greens with a single accent. There is no light theme.
 | Token | Value | Use |
 |---|---|---|
 | `window` | `#131713` | Background |
-| `bar` | `#161a17` | Sidebar and status bar |
+| `bar` | `#161a17` | Sidebar, status bar and column headers |
 | `panel` | `#1c211d` | Panels |
 | `raised` / `hover` | `#242a25` / `#2f3831` | Buttons and drive cards, and the same under the pointer |
 | `field` | `#101410` | Inside of text fields and tick boxes |
@@ -48,9 +48,9 @@ Selawik from `assets/fonts/selawik`, with the real weight files and no synthetic
 |---|---|---|
 | `title`: name in the details | 27 | 600 |
 | `heading`: section titles | 21 | 600 |
-| `name`: games, pages, options | 18 | 600; 400 for pages, and for games not identified yet |
-| `body`: text and buttons | 17 | 400; 600 on the main button |
-| Filters, notes and compact buttons | 16 | 400; 600 when chosen |
+| `name`: games, pages, options | 18 | 600, also on the main button; 400 for pages, and for games not identified yet |
+| `body`: text and buttons | 17 | 400 |
+| `note`: filters, notes and compact buttons | 16 | 400; 600 when chosen |
 | `small`: status bar, column headers | 15 | 400 |
 
 A name that does not fit ends in an ellipsis. Explanations wrap instead.
