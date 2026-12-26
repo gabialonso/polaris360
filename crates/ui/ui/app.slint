@@ -278,7 +278,7 @@ export component App inherits Window {
                     VerticalLayout {
                         alignment: center;
                         spacing: 4px;
-                        HorizontalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.outline : Theme.text; } }
+                        HorizontalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.box : Theme.text; } }
                         Label { text: root.drive-index < 0 ? "Sin USB" : round(root.left-after) + " GB"; font-size: 14px; horizontal-alignment: center; color: root.left-after < 0 ? Theme.error : Theme.text; accessible-role: none; }
                     }
                 }
@@ -290,7 +290,7 @@ export component App inherits Window {
                         spacing: 6px;
                         HorizontalLayout {
                             spacing: 8px;
-                            VerticalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.outline : Theme.text; } }
+                            VerticalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.box : Theme.text; } }
                             Label { text: root.drive-index < 0 ? "Sin USB" : root.drive.name; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; }
                         }
                         if root.drive-index < 0: Text { text: "Conectalo para copiar juegos."; font-size: 16px; color: Theme.text-2; wrap: word-wrap; }
@@ -358,7 +358,7 @@ export component App inherits Window {
                             left => { table.focus(); }
                         }
                         Button { height: root.short ? 42px : 50px; label: links.text != "" ? "Descargar" : "Pegar enlace"; tip: links.text != "" ? "Enter" : "Ctrl+V"; icon: links.text != "" ? Icons.download : Icons.link; clicked => { if (links.text != "") { root.send-links(); } else { root.paste-links(); } } }
-                        Button { height: root.short ? 42px : 50px; size: 19px; primary: true; icon: Icons.usb; tip: "Ctrl+G"; label: root.copy-count > 0 ? "Copiar al USB (" + root.copy-count + ")" : "Copiar al USB"; clicked => { root.copy(); } }
+                        Button { height: root.short ? 42px : 50px; size: 19px; primary: root.offers.length == 0; icon: Icons.usb; tip: "Ctrl+G"; label: root.copy-count > 0 ? "Copiar al USB (" + root.copy-count + ")" : "Copiar al USB"; clicked => { root.copy(); } }
                     }
                 }
 

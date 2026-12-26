@@ -35,12 +35,14 @@ component Choice inherits Pressable {
     accessible-checked: current;
     Rectangle {
         border-radius: 8px;
-        background: root.current ? Theme.accent : root.hovered ? Theme.hover : Theme.raised;
+        border-width: 1px;
+        border-color: root.current ? Theme.accent : Theme.outline;
+        background: root.current ? Theme.current : root.hovered ? Theme.hover : Theme.raised;
     }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        Label { text: root.label; font-weight: root.current ? 600 : 400; color: root.current ? Theme.on-accent : Theme.text; accessible-role: none; }
+        Label { text: root.label; font-weight: root.current ? 600 : 400; color: Theme.text; accessible-role: none; }
     }
 }
 

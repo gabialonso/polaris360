@@ -47,7 +47,7 @@ export component Details inherits Panel {
             if (root.show-b ? root.case-b : root.case-a).width == 0: VerticalLayout {
                 alignment: center;
                 spacing: 8px;
-                HorizontalLayout { alignment: center; Icon { width: 56px; height: 56px; source: Icons.case; tint: Theme.outline; } }
+                HorizontalLayout { alignment: center; Icon { width: 56px; height: 56px; source: Icons.case; tint: Theme.box; } }
                 Label { text: "Sin carátula"; color: Theme.text-2; horizontal-alignment: center; }
             }
             for case[i] in [root.case-a, root.case-b]: Image {

@@ -8,6 +8,7 @@
 ### Changed
 - Opening Polaris360 again calls the window that is already open.
 - The window can be as small as 940x460, for laptops with a scaled screen. Questions appear one at a time so that the list stays in sight.
+- Fields, tick boxes, the focus outline and the used space of the drive are easier to see. Only the main button is solid lime.
 - The question before removing names every game that goes away. Esc cancels it.
 
 ### Fixed

@@ -9,6 +9,8 @@ Reference screens: [`mockups/desktop`](mockups/desktop) (Spanish) and [`mockups/
 
 - **Dark by default.** Background `#131713`, sidebar `#161a17`, panels `#1c211d`, borders `#2c342e`.
 - **Text:** `#eef4e4` main, `#9aa892` secondary. Both pass AA on every panel.
+- **Edges:** `#6b7a66` for fields, tick boxes and faint icons, at least 3:1 on every surface. Buttons use the quieter `#4d5a4e`, because their text already identifies them.
+- **Chosen filters and options** use a dark green fill `#23301a` with a lime edge, so that the only solid lime is the main button. When a page offers links, that button is Download.
 - **Accent lime `#b9ec2c`** only for: focus outline, the selected page, the main button, progress and "done" text. Its dark text is `#142008`.
 - **Errors** are `#ff8a75` text with a short sentence, never colour alone.
 - **Flat:** no gloss, no reflections, no glass gradients and no light beams. Panels are one solid colour with a 1 px border and a 10 px radius.

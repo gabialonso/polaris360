@@ -191,7 +191,7 @@ export component Chip inherits Pressable {
         border-radius: root.radius;
         border-width: 1px;
         border-color: root.current ? Theme.accent : root.problem ? Theme.error-line : Theme.line;
-        background: root.current ? Theme.accent : root.hovered ? Theme.raised : transparent;
+        background: root.current ? Theme.current : root.hovered ? Theme.raised : transparent;
     }
     HorizontalLayout {
         padding-left: root.pad;
@@ -200,7 +200,7 @@ export component Chip inherits Pressable {
             text: root.label;
             font-size: 16px;
             font-weight: root.current || root.problem ? 600 : 400;
-            color: root.current ? Theme.on-accent : root.problem ? Theme.error : Theme.text-2;
+            color: root.problem ? Theme.error : root.current ? Theme.text : Theme.text-2;
             accessible-role: none;
         }
     }
@@ -279,7 +279,7 @@ export component Field inherits Rectangle {
     height: 40px;
     border-radius: 8px;
     border-width: input.has-focus ? 2px : 1px;
-    border-color: input.has-focus ? Theme.accent : Theme.outline;
+    border-color: input.has-focus ? Theme.accent : Theme.box;
     background: Theme.field;
     TouchArea {
         mouse-cursor: MouseCursor.text;
