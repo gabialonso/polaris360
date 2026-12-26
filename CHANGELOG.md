@@ -11,6 +11,7 @@
 - The question before removing names every game that goes away. Esc cancels it.
 
 ### Fixed
+- The window no longer freezes while it draws the covers, when it opens and after each copy.
 - Remove in the menu of a row acted on the ticked games. It now removes that row, or all the ticked ones if it is ticked.
 - Errors and the warning before closing during a copy were hidden in Settings and Guide.
 - The warning before closing during a copy only appeared once. A later copy was cut without asking.

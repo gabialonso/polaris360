@@ -49,7 +49,6 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
         filters: vec![],
         case: None,
         covers: HashMap::new(),
-        changes: 0,
         drives: vec![],
         device: None,
     }));
@@ -261,10 +260,8 @@ struct Screen {
     filters: Vec<FilterChip>,
     /// The game whose case is on screen, and the case.
     case: Option<(usize, Image)>,
-    /// Picture for the list and for the details, by TitleID.
+    /// Picture for the list and for the details, by TitleID; empty until it is drawn.
     covers: HashMap<String, (Image, Image)>,
-    /// `Live::changes` when `covers` was filled.
-    changes: usize,
     drives: Vec<polaris_usb::Drive>,
     /// The chosen drive.
     device: Option<String>,
@@ -344,21 +341,20 @@ impl Screen {
         let (files, groups) = (engine.queue.list()?, engine.queue.groups()?);
         let mut live = engine.live();
         let mut games = games::games(files, groups, &live, engine.paused);
-        if live.changes != self.changes {
-            self.changes = live.changes;
-            self.covers.clear();
+        for (id, (thumb, case)) in live.covers.drain(..) {
+            let pictures = (Image::from_rgba8(thumb), Image::from_rgba8(case));
+            self.covers.insert(id, pictures);
         }
+        let mut new = Vec::new();
         for game in games.iter_mut().filter(|game| game.in_library) {
-            let load = || {
-                let id = u32::from_str_radix(&game.title_id, 16).unwrap_or_default();
-                let path = engine.cover_image(id);
-                engine::pictures(&path).unwrap_or_default()
-            };
-            let covers = self
-                .covers
-                .entry(game.title_id.clone())
-                .or_insert_with(load);
+            let covers = self.covers.entry(game.title_id.clone()).or_insert_with(|| {
+                new.extend(u32::from_str_radix(&game.title_id, 16));
+                Default::default()
+            });
             (game.thumb, game.case) = covers.clone();
+        }
+        if !new.is_empty() {
+            engine.load_covers(new);
         }
 
         if live.drives != self.drives {

@@ -36,8 +36,10 @@ pub struct Live {
     pub disk_free: Option<u64>,
     /// Progress from 0 to 1 and what is being done.
     pub copying: Option<(f32, String)>,
-    /// Goes up when what is on the drive or the covers may have changed.
+    /// Goes up when what is on the drive may have changed.
     pub changes: usize,
+    /// Covers just drawn, by TitleID, for the window to take.
+    pub covers: Vec<(String, Pictures)>,
 }
 
 pub struct Found {
@@ -45,6 +47,10 @@ pub struct Found {
     /// The console can run it.
     pub usable: bool,
 }
+
+type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+/// A cover for the list, and as a case for the details.
+pub type Pictures = (Pixels, Pixels);
 
 type Shared = Arc<Mutex<Live>>;
 
@@ -331,16 +337,17 @@ impl Engine {
         thread::spawn(move || match portal::pick("Imagen de la carátula", false) {
             Ok(None) => {}
             Ok(Some(image)) => match make_cover(&dir, title_id, &image) {
-                Ok(()) => lock(&live).changes += 1,
+                Ok(()) => draw(&dir, title_id, &live),
                 Err(_) => say(&live, "Esa imagen no se pudo usar", true),
             },
             Err(_) => say(&live, "No se pudo abrir el selector de archivos", true),
         });
     }
 
-    pub fn cover_image(&self, title_id: u32) -> PathBuf {
-        let import = format!("User/Import/{title_id:08X}/cover.png");
-        cover_dir(&self.data_dir, title_id).join(import)
+    /// Draws the covers these games have, away from the window. They arrive one by one.
+    pub fn load_covers(&self, title_ids: Vec<u32>) {
+        let (dir, live) = (self.data_dir.clone(), self.live.clone());
+        thread::spawn(move || title_ids.iter().for_each(|&id| draw(&dir, id, &live)));
     }
 
     /// Stops everything, giving it a moment to save its progress and close its helpers.
@@ -454,6 +461,15 @@ fn cover_asset(data_dir: &Path, title_id: u32) -> PathBuf {
     cover_dir(data_dir, title_id).join(format!("GC{title_id:08X}.asset"))
 }
 
+fn draw(data_dir: &Path, title_id: u32, live: &Shared) {
+    let import = format!("User/Import/{title_id:08X}/cover.png");
+    if let Some(pictures) = pictures(&cover_dir(data_dir, title_id).join(import)) {
+        lock(live)
+            .covers
+            .push((format!("{title_id:08X}"), pictures));
+    }
+}
+
 fn make_cover(data_dir: &Path, title_id: u32, image: &Path) -> Result<()> {
     let mut bytes = fs::read(image)?;
     let front = image::load_from_memory(&bytes)?;
@@ -484,19 +500,18 @@ fn make_cover(data_dir: &Path, title_id: u32, image: &Path) -> Result<()> {
 }
 
 /// The front of a full cover: small for the list, and as a case seen from the side.
-pub fn pictures(cover: &Path) -> Option<(slint::Image, slint::Image)> {
+fn pictures(cover: &Path) -> Option<Pictures> {
     let front = image::open(cover)
         .ok()?
         .crop_imm(FRONT, 0, FULL_COVER.0 - FRONT, FULL_COVER.1);
     let filter = image::imageops::FilterType::Triangle;
     let thumb = front.resize_exact(68, 92, filter).to_rgba8();
     let front = front.resize_exact(364, 580, filter).to_rgba8();
-    Some((picture(&thumb), picture(&case(&front))))
+    Some((pixels(&thumb), pixels(&case(&front))))
 }
 
-fn picture(image: &image::RgbaImage) -> slint::Image {
-    let buffer = slint::SharedPixelBuffer::clone_from_slice(image, image.width(), image.height());
-    slint::Image::from_rgba8(buffer)
+fn pixels(image: &image::RgbaImage) -> Pixels {
+    Pixels::clone_from_slice(image, image.width(), image.height())
 }
 
 /// The far edge of the front looks shorter, and the near one shows the thickness of the case.
@@ -547,6 +562,13 @@ mod tests {
             assert_eq!(cover.get_pixel(700, 300).0, color);
             assert_eq!(cover.get_pixel(100, 300).0, [0x13, 0x17, 0x13]);
         }
+        // Only the game with a cover gets a picture.
+        let live = Shared::default();
+        draw(&dir, 0xFFED_0001, &live);
+        draw(&dir, 0xFFED_0002, &live);
+        let covers = &lock(&live).covers;
+        assert_eq!(covers.len(), 1);
+        assert_eq!(covers[0].0, "FFED0001");
         fs::remove_dir_all(dir).unwrap();
     }
 }
