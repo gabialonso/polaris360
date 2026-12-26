@@ -67,8 +67,9 @@ export component App inherits Window {
     icon: @image-url("../../../docs/brand/icon-256.png");
     preferred-width: 1280px;
     preferred-height: 720px;
-    min-width: 1100px;
-    min-height: 680px;
+    // A 1920x1080 screen at 200%, without its panel and title bar.
+    min-width: 940px;
+    min-height: 460px;
     background: Theme.window;
     default-font-family: "Selawik";
     default-font-size: Theme.body;
@@ -146,6 +147,11 @@ export component App inherits Window {
 
     property <bool> compact: self.width < 1200px;
     property <bool> wide: self.width >= 1400px;
+    property <bool> narrow: self.width < 1000px;
+    property <bool> short: self.height < 700px;
+    property <length> gap: short ? 10px : 14px;
+    // Kept here because an offer can take the place of the field while the user types.
+    property <string> password;
     property <bool> listing: page != Page.settings && page != Page.guide;
     property <bool> details-open;
     property <bool> has-details: listing && current-row >= 0;
@@ -173,6 +179,12 @@ export component App inherits Window {
         if (links.text != "") {
             add-links(links.text);
             links.text = "";
+        }
+    }
+    function send-password() {
+        if (password != "") {
+            unlock(password);
+            password = "";
         }
     }
     function copy() {
@@ -333,30 +345,31 @@ export component App inherits Window {
                 add := Panel {
                     visible: root.page == Page.queue;
                     y: 0;
-                    height: 78px;
+                    height: root.short ? 60px : 78px;
                     HorizontalLayout {
-                        padding: 14px;
+                        padding: root.short ? 9px : 14px;
                         spacing: 12px;
                         links := Field {
                             horizontal-stretch: 1;
-                            height: 50px;
+                            height: root.short ? 42px : 50px;
                             icon: Icons.link;
                             placeholder: "Pegá acá los enlaces de tus juegos";
                             accepted => { root.send-links(); }
                             left => { table.focus(); }
                         }
-                        Button { height: 50px; label: links.text != "" ? "Descargar" : "Pegar enlace"; tip: links.text != "" ? "Enter" : "Ctrl+V"; icon: links.text != "" ? Icons.download : Icons.link; clicked => { if (links.text != "") { root.send-links(); } else { root.paste-links(); } } }
-                        Button { height: 50px; size: 19px; primary: true; icon: Icons.usb; tip: "Ctrl+G"; label: root.copy-count > 0 ? "Copiar al USB (" + root.copy-count + ")" : "Copiar al USB"; clicked => { root.copy(); } }
+                        Button { height: root.short ? 42px : 50px; label: links.text != "" ? "Descargar" : "Pegar enlace"; tip: links.text != "" ? "Enter" : "Ctrl+V"; icon: links.text != "" ? Icons.download : Icons.link; clicked => { if (links.text != "") { root.send-links(); } else { root.paste-links(); } } }
+                        Button { height: root.short ? 42px : 50px; size: 19px; primary: true; icon: Icons.usb; tip: "Ctrl+G"; label: root.copy-count > 0 ? "Copiar al USB (" + root.copy-count + ")" : "Copiar al USB"; clicked => { root.copy(); } }
                     }
                 }
 
                 list-page := VerticalLayout {
-                    y: root.page == Page.queue ? add.height + 14px : 0px;
+                    y: root.page == Page.queue ? add.height + root.gap : 0px;
                     height: parent.height - self.y;
                     visible: root.listing;
-                    spacing: 14px;
+                    spacing: root.gap;
 
-                    if root.page == Page.queue && root.offers.length > 0: Panel {
+                    // One question at a time, so that the list stays in sight.
+                    if root.page == Page.queue && root.offers.length > 0 && root.remove-count == 0: Panel {
                         vertical-stretch: 0;
                         border-color: Theme.accent;
                         VerticalLayout {
@@ -368,7 +381,7 @@ export component App inherits Window {
                                 Label { text: root.offers.length == 1 ? "Una página quiere descargar este archivo" : "Una página quiere descargar estos " + root.offers.length + " archivos"; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; accessible-live-region: polite; }
                             }
                             Scroller {
-                                height: min(list-of-offers.preferred-height, 132px);
+                                height: min(list-of-offers.preferred-height, root.short ? 88px : 132px);
                                 list-of-offers := VerticalLayout {
                                     padding-right: 14px;
                                     spacing: 10px;
@@ -399,7 +412,7 @@ export component App inherits Window {
                                 Label { text: root.remove-count == 1 ? "¿Quitar este juego?" : "¿Quitar estos " + root.remove-count + " juegos?"; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; accessible-live-region: polite; }
                             }
                             Scroller {
-                                height: min(names-to-remove.preferred-height, 92px);
+                                height: min(names-to-remove.preferred-height, root.short ? 62px : 92px);
                                 names-to-remove := VerticalLayout {
                                     padding-right: 14px;
                                     Text { text: root.remove-names; font-size: Theme.body; font-weight: 600; wrap: word-wrap; color: Theme.text; }
@@ -416,7 +429,7 @@ export component App inherits Window {
                         }
                     }
 
-                    if root.page == Page.queue && root.locked-name != "": Panel {
+                    if root.page == Page.queue && root.locked-name != "" && root.offers.length == 0 && root.remove-count == 0: Panel {
                         border-color: Theme.error;
                         VerticalLayout {
                             padding: 14px;
@@ -424,14 +437,15 @@ export component App inherits Window {
                             Label { text: root.locked-status + ": " + root.locked-name; font-weight: 600; }
                             HorizontalLayout {
                                 spacing: 12px;
-                                password := Field {
+                                Field {
+                                    text <=> root.password;
                                     horizontal-stretch: 1;
                                     icon: Icons.lock;
                                     placeholder: "Contraseña del archivo (suele estar en la página del enlace)";
-                                    accepted => { if (self.text != "") { root.unlock(self.text); self.text = ""; } }
+                                    accepted => { root.send-password(); }
                                     left => { table.focus(); }
                                 }
-                                Button { label: "Extraer"; active: password.text != ""; clicked => { root.unlock(password.text); password.text = ""; } }
+                                Button { label: "Extraer"; active: root.password != ""; clicked => { root.send-password(); } }
                             }
                         }
                     }
@@ -480,6 +494,7 @@ export component App inherits Window {
                                     Label {
                                         text: root.copy-count == 0 ? "Marcá los juegos que quieras abajo" : root.left-after < 0 ? "No hay suficiente espacio: " + (-root.left-after).to-fixed(1) + " GB de más" : root.left-after.to-fixed(1) + " GB libres después de copiar. No se borra ni se reemplaza nada.";
                                         font-size: 16px;
+                                        wrap: word-wrap;
                                         color: root.left-after < 0 ? Theme.error : Theme.text-2;
                                     }
                                 }
@@ -503,13 +518,13 @@ export component App inherits Window {
                         clip: true;
                         VerticalLayout {
                             HorizontalLayout {
-                                height: 64px;
+                                height: root.short ? 52px : 64px;
                                 padding-left: 16px;
                                 padding-right: 16px;
                                 spacing: 8px;
                                 for chip in root.filters: VerticalLayout {
                                     alignment: center;
-                                    Chip { label: chip.label; current: root.current-filter == chip.filter; problem: chip.filter == Filter.problems && root.problem-count > 0; clicked => { root.filter(chip.filter); } }
+                                    Chip { label: chip.label; pad: root.narrow ? 9px : 14px; current: root.current-filter == chip.filter; problem: chip.filter == Filter.problems && root.problem-count > 0; clicked => { root.filter(chip.filter); } }
                                 }
                                 Label { text: root.ticked-here == 0 || root.compact ? "" : root.ticked-here + (root.ticked-here == 1 ? " marcado" : " marcados"); color: Theme.accent; horizontal-alignment: right; horizontal-stretch: 1; }
                                 if root.page == Page.queue && root.active-count > 0: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: root.paused ? "Reanudar" : "Pausar"; bare: !root.wide; icon: root.paused ? Icons.play : Icons.pause; tip: self.label + "  Ctrl+P"; clicked => { root.action(Action.pause); } } }
@@ -520,7 +535,7 @@ export component App inherits Window {
                                 VerticalLayout {
                                     alignment: center;
                                     find := Field {
-                                        width: root.wide ? 240px : root.compact ? 130px : 170px;
+                                        width: root.wide ? 240px : root.narrow ? 114px : root.compact ? 130px : 170px;
                                         height: 36px;
                                         icon: Icons.search;
                                         placeholder: "Buscar";
@@ -562,22 +577,24 @@ export component App inherits Window {
                                 }
                                 if root.rows.length == 0: Rectangle {
                                     background: Theme.panel;
-                                    VerticalLayout {
-                                        padding: 24px;
-                                        alignment: center;
-                                        spacing: 10px;
-                                        Label {
-                                            text: root.page-total > 0 ? "No hay juegos que coincidan" : root.page == Page.queue ? "Tu primer juego, en cuatro pasos" : "Todavía no hay juegos";
-                                            font-size: Theme.heading;
-                                            font-weight: 600;
-                                            horizontal-alignment: center;
+                                    Scroller {
+                                        VerticalLayout {
+                                            padding: 24px;
+                                            alignment: center;
+                                            spacing: 10px;
+                                            Label {
+                                                text: root.page-total > 0 ? "No hay juegos que coincidan" : root.page == Page.queue ? "Tu primer juego, en cuatro pasos" : "Todavía no hay juegos";
+                                                font-size: Theme.heading;
+                                                font-weight: 600;
+                                                horizontal-alignment: center;
+                                            }
+                                            if root.page-total > 0 || root.page != Page.queue: Label {
+                                                text: root.page-total > 0 ? "Presioná Esc para borrar la búsqueda, o elegí Todos." : "Cuando un juego esté listo, aparece acá.";
+                                                color: Theme.text-2;
+                                                horizontal-alignment: center;
+                                            }
+                                            if root.page-total == 0 && root.page == Page.queue: Steps { }
                                         }
-                                        if root.page-total > 0 || root.page != Page.queue: Label {
-                                            text: root.page-total > 0 ? "Presioná Esc para borrar la búsqueda, o elegí Todos." : "Cuando un juego esté listo, aparece acá.";
-                                            color: Theme.text-2;
-                                            horizontal-alignment: center;
-                                        }
-                                        if root.page-total == 0 && root.page == Page.queue: Steps { }
                                     }
                                 }
                             }

@@ -180,6 +180,7 @@ export component NavItem inherits Pressable {
 export component Chip inherits Pressable {
     in property <bool> current;
     in property <bool> problem;
+    in property <length> pad: 14px;
     height: 32px;
     radius: 16px;
     horizontal-stretch: 0;
@@ -193,8 +194,8 @@ export component Chip inherits Pressable {
         background: root.current ? Theme.accent : root.hovered ? Theme.raised : transparent;
     }
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
+        padding-left: root.pad;
+        padding-right: root.pad;
         Label {
             text: root.label;
             font-size: 16px;

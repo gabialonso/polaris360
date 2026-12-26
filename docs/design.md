@@ -24,7 +24,10 @@ Reference screens: [`mockups/desktop`](mockups/desktop) (Spanish) and [`mockups/
 | Details | 380 wide | Case, title, a few facts, two buttons |
 | Status bar | 32 high | What is running; free disk space |
 
-**Minimum window: 1100x680.**
+**Minimum window: 940x460**, which is a 1920x1080 screen at 200% without its panel and title bar.
+- Below 700 high, the paste field, the filters and the gaps are smaller.
+- Only one question is open at a time: remove, then links from a page, then password.
+- A question with many names or links scrolls inside its panel, so its buttons stay in sight.
 - Below 1400 wide, the details panel closes; a row click or a button opens it over the list.
 - Below 1200 wide, the sidebar shows icons only.
 - Table columns hide in this order: size, status detail. Name and status always stay.

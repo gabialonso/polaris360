@@ -7,6 +7,7 @@
 
 ### Changed
 - Opening Polaris360 again calls the window that is already open.
+- The window can be as small as 940x460, for laptops with a scaled screen. Questions appear one at a time so that the list stays in sight.
 - The question before removing names every game that goes away. Esc cancels it.
 
 ### Fixed
@@ -14,6 +15,7 @@
 - Errors and the warning before closing during a copy were hidden in Settings and Guide.
 - The warning before closing during a copy only appeared once. A later copy was cut without asking.
 - A page that offers more than five links shows them all.
+- The four steps of the empty list scroll instead of being cut.
 - The guide scrolls and the list sorts from the keyboard. Screen readers no longer announce every change of speed.
 
 ## [0.3.0] — 2026-12-26

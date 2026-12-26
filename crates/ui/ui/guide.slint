@@ -46,7 +46,7 @@ export component Steps inherits HorizontalLayout {
                 }
                 Label { text: i + 1; font-size: Theme.title; font-weight: 600; color: Theme.text-3; accessible-role: none; }
             }
-            Label { text: step.title; font-size: Theme.name; font-weight: 600; }
+            Label { text: step.title; font-size: Theme.name; font-weight: 600; wrap: word-wrap; }
             Note { text: step.text; }
         }
     }
