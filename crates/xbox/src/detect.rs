@@ -7,6 +7,8 @@ use iso2god::executable::TitleExecutionInfo;
 use iso2god::game_list::find_title_by_id;
 use iso2god::god::ContentType;
 
+use crate::xdvdfs::Volume;
+
 const MAX_DEPTH: u32 = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,7 +93,7 @@ fn executable_folder(dir: &Path, files: &[PathBuf]) -> Option<Detected> {
 }
 
 fn read_iso(path: &Path) -> anyhow::Result<Detected> {
-    let title = crate::read_title(&mut crate::open_image(path)?)?;
+    let title = crate::read_title(&Volume::open(path)?)?;
     Ok(from_executable(Kind::Iso, path, &title.execution_info))
 }
 

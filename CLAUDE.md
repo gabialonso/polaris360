@@ -16,8 +16,9 @@ Rust desktop app: links → download → extract → convert → Aurora cover �
 ## Decisions
 - `.asset` files come from `aurora-asset` and `aurora-image` (AuroraAssetEditor v2, pinned commit).
 - `User/Import/<TitleID>/cover.png` is the second way to install a cover; not yet confirmed on a console.
-- ISO → GOD uses `iso2god` as a library, always writes to a new folder and never trims the image:
-  its directory reader stops at empty files, so trimming could drop data.
+- ISO → GOD uses `iso2god` as a library and always writes to a new folder. Directories are read with our
+  own XDVDFS reader, because the one in `iso2god` stops at empty files. Images are not trimmed until a
+  trimmed GOD has been confirmed on a console.
 - Fedora's `7z` has no RAR support: RAR files are extracted with `unar`.
 
 ## Checks

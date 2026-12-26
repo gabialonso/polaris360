@@ -2,22 +2,18 @@
 //! <https://github.com/iliazeus/iso2god-rs>. Full license in `LICENSE-iso2god`.
 
 mod detect;
+mod xdvdfs;
 pub use detect::{Detected, Kind, detect};
 
 use std::fs::{self, File};
-use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, ensure};
+use anyhow::{Context, bail, ensure};
 use iso2god::executable::{TitleExecutionInfo, TitleInfo, xbe::XbeHeader, xex::XexHeader};
-use iso2god::iso::{IsoReader, SECTOR_SIZE, VolumeDescriptor};
 use iso2god::{game_list, god};
+use xdvdfs::{Entry, Volume};
 
-// Generous limits: 360 paths top out around 260 characters and a disc holds thousands of files;
-// a 1 MiB table is over 20,000 files in a single folder.
-const MAX_DIR_DEPTH: u32 = 64;
-const MAX_TABLE_SIZE: u32 = 1 << 20;
-const MAX_ENTRY_READS: u32 = 1_000_000;
 // A real XEX has a few dozen fields.
 const MAX_XEX_FIELDS: u32 = 1024;
 
@@ -25,41 +21,70 @@ const MAX_XEX_FIELDS: u32 = 1024;
 ///
 /// `out_dir` must not exist. If the conversion fails midway, partial output stays there.
 pub fn iso_to_god(iso: &Path, out_dir: &Path) -> anyhow::Result<PathBuf> {
-    let source = File::open(iso).context("could not open the ISO")?;
-    let source_len = source.metadata()?.len();
+    let (volume, title, _) = open_game(iso)?;
+    in_new_folder(out_dir, || write_god(&volume, &title, out_dir))
+}
 
-    let mut image = open_image(iso).context("invalid ISO")?;
-    let title = read_title(&mut image).context("invalid executable in the ISO")?;
-
-    let root_offset = image.volume_descriptor.root_offset;
-    let used_end = root_offset + image.get_max_used_prefix_size();
+/// Extracts every file of the ISO and returns the folder with its default.xex or default.xbe.
+///
+/// `out_dir` must not exist. If the extraction fails midway, partial output stays there. The files
+/// never add up to more than the size of the ISO.
+pub fn iso_to_xex(iso: &Path, out_dir: &Path) -> anyhow::Result<PathBuf> {
+    let (volume, _, entries) = open_game(iso)?;
+    xdvdfs::check_names(&entries)?;
+    let files = entries.iter().filter(|e| !e.is_dir);
+    let total: u64 = files.map(|e| e.data.size as u64).sum();
     ensure!(
-        source_len >= used_end,
-        "truncated ISO: it has {source_len} bytes and needs {used_end}"
+        total <= volume.len,
+        "corrupt ISO: its files are larger than the ISO"
     );
-    // shortcut: trailing padding is not trimmed because iso2god skips the entries that follow an
-    // empty file, which could lose data; trim once it reads those directories correctly.
-    let data_size = source_len - root_offset;
+    in_new_folder(out_dir, || {
+        for (index, entry) in entries.iter().enumerate() {
+            let path = out_dir.join(xdvdfs::path(&entries, index));
+            write_entry(&volume, entry, &path)
+                .with_context(|| format!("error writing {}", path.display()))?;
+        }
+        Ok(out_dir.to_path_buf())
+    })
+}
 
-    fs::create_dir(out_dir)
-        .with_context(|| format!("could not create {} as a new folder", out_dir.display()))?;
-    write_god(source, root_offset, data_size, &title, out_dir).with_context(|| {
+fn open_game(iso: &Path) -> anyhow::Result<(Volume, TitleInfo, Vec<Entry>)> {
+    let volume = Volume::open(iso)?;
+    let entries = volume.entries().context("invalid ISO")?;
+    let title = read_title(&volume).context("invalid executable in the ISO")?;
+    Ok((volume, title, entries))
+}
+
+fn in_new_folder(
+    dir: &Path,
+    write: impl FnOnce() -> anyhow::Result<PathBuf>,
+) -> anyhow::Result<PathBuf> {
+    fs::create_dir(dir)
+        .with_context(|| format!("could not create {} as a new folder", dir.display()))?;
+    write().with_context(|| {
         format!(
             "conversion failed; {} is incomplete and can be deleted by hand",
-            out_dir.display()
+            dir.display()
         )
     })
 }
 
-fn write_god(
-    mut source: File,
-    root_offset: u64,
-    data_size: u64,
-    title: &TitleInfo,
-    out_dir: &Path,
-) -> anyhow::Result<PathBuf> {
+fn write_entry(volume: &Volume, entry: &Entry, path: &Path) -> anyhow::Result<()> {
+    if entry.is_dir {
+        return Ok(fs::create_dir(path)?);
+    }
+    let mut file = File::create_new(path)?;
+    let size = entry.data.size as u64;
+    let copied = io::copy(&mut volume.reader(entry.data)?.take(size), &mut file)?;
+    ensure!(copied == size, "the ISO ended early");
+    Ok(())
+}
+
+fn write_god(volume: &Volume, title: &TitleInfo, out_dir: &Path) -> anyhow::Result<PathBuf> {
     let exe_info = &title.execution_info;
-    let block_count = data_size.div_ceil(god::BLOCK_SIZE);
+    // shortcut: trailing padding is not trimmed, so a GOD is as large as its ISO; trim after the
+    // last entry once a trimmed GOD has been checked on a console.
+    let block_count = volume.len.div_ceil(god::BLOCK_SIZE);
     let part_count = block_count.div_ceil(god::BLOCKS_PER_PART);
 
     let layout = god::FileLayout::new(out_dir, exe_info, title.content_type);
@@ -72,8 +97,9 @@ fn write_god(
             .write(true)
             .create_new(true)
             .open(layout.part_file_path(index))?;
-        source.seek(SeekFrom::Start(root_offset))?;
-        god::write_part(&source, index, &mut part)
+        let mut source = &volume.file;
+        source.seek(SeekFrom::Start(volume.root_offset))?;
+        god::write_part(source, index, &mut part)
             .with_context(|| format!("error writing part {index}"))?;
         parts.push(part);
     }
@@ -109,26 +135,19 @@ fn write_god(
     Ok(header_path)
 }
 
-fn open_image(iso: &Path) -> anyhow::Result<IsoReader<BufReader<File>>> {
-    let mut reader = BufReader::new(File::open(iso)?);
-    check_directories(&mut reader)?;
-    IsoReader::read(reader)
-}
-
-fn read_title<R: Read + Seek>(image: &mut IsoReader<R>) -> anyhow::Result<TitleInfo> {
-    if let Some(xex) = image.get_entry(&"\\default.xex".into())? {
+fn read_title(volume: &Volume) -> anyhow::Result<TitleInfo> {
+    if let Some(xex) = volume.root_file("default.xex")? {
         return Ok(TitleInfo {
             content_type: god::ContentType::GamesOnDemand,
-            execution_info: read_xex(xex)?,
+            execution_info: read_xex(&mut volume.reader(xex)?)?,
         });
     }
-    let xbe = image.get_entry(&"\\default.xbe".into())?.context(
-        "no default.xex or default.xbe found; \
-         if there is one, it may be hidden behind an empty file",
-    )?;
+    let Some(xbe) = volume.root_file("default.xbe")? else {
+        bail!("no default.xex or default.xbe found");
+    };
     Ok(TitleInfo {
         content_type: god::ContentType::XboxOriginal,
-        execution_info: read_xbe(xbe)?,
+        execution_info: read_xbe(&mut volume.reader(xbe)?)?,
     })
 }
 
@@ -161,43 +180,4 @@ fn read_xbe<R: Read + Seek>(reader: &mut R) -> anyhow::Result<TitleExecutionInfo
     reader.seek(SeekFrom::Start(start))?;
     let info = XbeHeader::read(reader)?.fields.execution_info;
     info.context("default.xbe has no TitleID")
-}
-
-/// `iso2god` reads directories recursively and without limits, so a hostile ISO exhausts the stack
-/// or memory. This does the same reads, repeated ones included, but iteratively and bounded.
-fn check_directories<R: Read + Seek>(reader: &mut R) -> anyhow::Result<()> {
-    let volume = VolumeDescriptor::read(&mut *reader)?;
-    let mut pending = vec![(volume.root_directory_sector, volume.root_directory_size, 1)];
-    let mut reads = 0;
-    while let Some((sector, size, depth)) = pending.pop() {
-        ensure!(depth <= MAX_DIR_DEPTH, "directories nested too deeply");
-        ensure!(size <= MAX_TABLE_SIZE, "directory table too large");
-        for index in 0..size.div_ceil(SECTOR_SIZE as u32) {
-            let position = (sector as u64 + index as u64) * SECTOR_SIZE;
-            reader.seek(SeekFrom::Start(volume.root_offset + position))?;
-            loop {
-                reads += 1;
-                ensure!(reads <= MAX_ENTRY_READS, "too many directory entries");
-                let mut links = [0; 4];
-                reader.read_exact(&mut links)?;
-                if links[..2] == [0xff; 2] || links[2..] == [0xff; 2] {
-                    break;
-                }
-                let mut entry = [0; 10];
-                reader.read_exact(&mut entry)?;
-                let word = |at: usize| u32::from_le_bytes(std::array::from_fn(|i| entry[at + i]));
-                let (entry_sector, entry_size) = (word(0), word(4));
-                if entry_size == 0 {
-                    break;
-                }
-                // Name plus padding to a multiple of 4; the entry header is 14 bytes.
-                let rest = (14 + entry[9] as usize).next_multiple_of(4) - 14;
-                reader.read_exact(&mut [0; 258][..rest])?;
-                if entry[8] & 0x10 != 0 {
-                    pending.push((entry_sector, entry_size, depth + 1));
-                }
-            }
-        }
-    }
-    Ok(())
 }

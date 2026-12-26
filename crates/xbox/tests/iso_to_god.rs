@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
-use polaris_xbox::{Detected, Kind, detect, iso_to_god};
+use polaris_xbox::{Detected, Kind, detect, iso_to_god, iso_to_xex};
 use sha1::{Digest, Sha1};
 
 const SECTOR: u64 = 0x800;
@@ -37,6 +37,20 @@ fn entry(sector: u32, size: u32, attributes: u8, name: &str) -> Vec<u8> {
     e.extend(name.as_bytes());
     e.resize(e.len().next_multiple_of(4), 0xff);
     e
+}
+
+/// Directory table where each entry is the right child of the previous one.
+fn table(entries: &[Vec<u8>]) -> Vec<u8> {
+    let mut table = Vec::new();
+    for (i, entry) in entries.iter().enumerate() {
+        let start = table.len();
+        table.extend(entry);
+        if i + 1 < entries.len() {
+            let next = (table.len() / 4) as u16;
+            table[start + 2..start + 4].copy_from_slice(&next.to_le_bytes());
+        }
+    }
+    table
 }
 
 /// Sparse XDVDFS ISO: descriptor at sector 0x20, root table at 33 and executable at 40.
@@ -176,9 +190,11 @@ fn file_after_empty_entry_is_kept_and_parts_are_chained() {
     let dir = Dir::new("two");
     let (iso, out) = (dir.0.join("game.iso"), dir.0.join("god"));
     let len = PART_DATA + (1 << 20);
-    let mut table = entry(40, 0x1000, 0x20, "default.xex");
-    table.extend(entry(0, 0, 0x20, "empty"));
-    table.extend(entry((PART_DATA / SECTOR) as u32 + 8, 0x1000, 0x20, "b"));
+    let table = table(&[
+        entry(40, 0x1000, 0x20, "default.xex"),
+        entry(0, 0, 0x20, "empty"),
+        entry((PART_DATA / SECTOR) as u32 + 8, 0x1000, 0x20, "z"),
+    ]);
     build_iso(&iso, 0, len, &table, &xex());
     let header = iso_to_god(&iso, &out).unwrap();
     verify(&iso, 0, &out, &header, len, 2);
@@ -240,12 +256,14 @@ fn invalid_iso_is_an_error_and_writes_nothing() {
         &[],
     );
 
-    let mut hidden = entry(0, 0, 0x20, "empty");
-    hidden.extend(entry(40, 0x1000, 0x20, "default.xex"));
-    build_iso(&path("hidden-xex"), 0, 1 << 20, &hidden, &xex());
-    let error = iso_to_god(&path("hidden-xex"), &out).unwrap_err();
-    assert!(format!("{error:#}").contains("empty file"), "{error:#}");
-    assert!(!out.exists());
+    // The missing data belongs to a file listed after an empty one.
+    let after_empty = table(&[
+        entry(40, 0x1000, 0x20, "default.xex"),
+        entry(0, 0, 0x20, "empty"),
+        entry(512, 0x1000, 0x20, "z"),
+    ]);
+    let cut = path("truncated-after-empty");
+    build_iso(&cut, 0, 1 << 20, &after_empty, &xex());
 
     for name in [
         "missing",
@@ -254,11 +272,13 @@ fn invalid_iso_is_an_error_and_writes_nothing() {
         "no-exe",
         "broken-xex",
         "truncated",
+        "truncated-after-empty",
         "broken-xbe",
         "cycle",
     ] {
         let error = iso_to_god(&path(name), &out).expect_err(name);
         println!("{name}: {error:#}");
+        assert!(iso_to_xex(&path(name), &out).is_err(), "{name}");
         assert!(!out.exists(), "{name} left files behind");
     }
 }
@@ -286,22 +306,143 @@ fn deeply_nested_directories_are_rejected() {
 }
 
 #[test]
-fn huge_directory_table_is_rejected() {
-    let dir = Dir::new("huge");
+fn looping_entries_are_rejected() {
+    let dir = Dir::new("loop");
     let iso = dir.0.join("game.iso");
-    let table = entry(40, 1, 0x20, "aa").repeat((4 << 20) / 16);
-    build_iso(&iso, 0, 5 << 20, &table, &[]);
-    assert_rejected(&iso, &dir.0.join("god"), "table too large");
+    let mut table = table(&[entry(40, 1, 0x20, "a"), entry(40, 1, 0x20, "b")]);
+    // The second entry is its own left child.
+    table[16..18].copy_from_slice(&4u16.to_le_bytes());
+    build_iso(&iso, 0, 1 << 20, &table, &[]);
+    assert_rejected(&iso, &dir.0.join("god"), "loop");
 }
 
-/// Without terminators, iso2god rereads the table from every sector: the cost is quadratic.
 #[test]
-fn dense_directory_table_is_rejected() {
-    let dir = Dir::new("dense");
+fn too_many_entries_are_rejected() {
+    let dir = Dir::new("many");
     let iso = dir.0.join("game.iso");
-    let table = entry(40, 1, 0x20, "aa").repeat((1 << 20) / 16);
-    build_iso(&iso, 0, 2 << 20, &table, &[]);
-    assert_rejected(&iso, &dir.0.join("god"), "too many directory entries");
+    // Both folders are the root itself, so every level doubles the entries.
+    let table = table(&[entry(33, 0x800, 0x10, "a"), entry(33, 0x800, 0x10, "b")]);
+    build_iso(&iso, 0, 1 << 20, &table, &[]);
+    assert_rejected(&iso, &dir.0.join("god"), "too many");
+}
+
+#[test]
+fn executable_listed_after_an_empty_file_is_found() {
+    let dir = Dir::new("after-empty");
+    let (iso, out) = (dir.0.join("game.iso"), dir.0.join("god"));
+    let table = table(&[
+        entry(0, 0, 0x20, "a"),
+        entry(40, 0x1000, 0x20, "default.xex"),
+    ]);
+    build_iso(&iso, 0, 1 << 20, &table, &xex());
+    let found = detect(&dir.0).unwrap();
+    assert_eq!((found.len(), found[0].kind), (1, Kind::Iso));
+    let header = iso_to_god(&iso, &out).unwrap();
+    verify(&iso, 0, &out, &header, 1 << 20, 1);
+}
+
+#[test]
+fn extracts_every_file_and_folder() {
+    let dir = Dir::new("extract");
+    let (iso, out) = (dir.0.join("game.iso"), dir.0.join("game"));
+    let exe = xex();
+    // A real tree: "media" at the root, with children on both sides.
+    let mut root = [
+        entry(50, 0x800, 0x10, "media"),
+        entry(40, exe.len() as u32, 0x20, "Default.xex"),
+        entry(0, 0, 0x10, "nothing"),
+        entry(51, 0x800, 0x10, "padded"),
+    ]
+    .concat();
+    let offsets = [0, 20, 48, 72];
+    root[0..2].copy_from_slice(&(offsets[1] as u16 / 4).to_le_bytes());
+    root[2..4].copy_from_slice(&(offsets[3] as u16 / 4).to_le_bytes());
+    root[72..74].copy_from_slice(&(offsets[2] as u16 / 4).to_le_bytes());
+    build_iso(&iso, XGD3, 1 << 20, &root, &exe);
+
+    let file = File::options().write(true).open(&iso).unwrap();
+    let write_sector = |sector: u64, data: &[u8]| {
+        file.write_all_at(data, XGD3 + sector * SECTOR).unwrap();
+    };
+    let media = table(&[
+        entry(0, 0, 0x20, "empty.bin"),
+        entry(60, 5000, 0x20, "movie.bik"),
+        entry(52, 0x800, 0x10, "sub"),
+    ]);
+    write_sector(50, &media);
+    write_sector(51, &[0xff; SECTOR as usize]);
+    write_sector(52, &entry(70, 3, 0x20, "x"));
+    let movie: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+    write_sector(60, &movie);
+    write_sector(70, b"abc");
+
+    assert_eq!(iso_to_xex(&iso, &out).unwrap(), out);
+    assert_eq!(names(&out), ["Default.xex", "media", "nothing", "padded"]);
+    assert_eq!(names(&out.join("media")), ["empty.bin", "movie.bik", "sub"]);
+    assert_eq!(names(&out.join("media/sub")), ["x"]);
+    assert!(names(&out.join("nothing")).is_empty());
+    assert!(names(&out.join("padded")).is_empty());
+    assert_eq!(fs::read(out.join("Default.xex")).unwrap(), exe);
+    assert_eq!(fs::read(out.join("media/empty.bin")).unwrap(), b"");
+    assert_eq!(fs::read(out.join("media/movie.bik")).unwrap(), movie);
+    assert_eq!(fs::read(out.join("media/sub/x")).unwrap(), b"abc");
+    assert_eq!(detect(&out).unwrap()[0].kind, Kind::XexFolder);
+
+    fs::write(out.join("media/sub/x"), "mine").unwrap();
+    assert!(iso_to_xex(&iso, &out).is_err());
+    assert_eq!(fs::read(out.join("media/sub/x")).unwrap(), b"mine");
+}
+
+#[test]
+fn unsafe_names_are_rejected() {
+    let dir = Dir::new("names");
+    let out = dir.0.join("game");
+    let bad = [
+        "",
+        ".",
+        "..",
+        "a/b",
+        "/a",
+        "a\\b",
+        "a:b",
+        "a*",
+        "a?",
+        "a|b",
+        "a<b",
+        "a>b",
+        "a\"b",
+        "a\nb",
+        "a\0b",
+        "\u{7f}",
+        "é",
+        "a.",
+        "a ",
+        "DEFAULT.XEX",
+    ];
+    for (i, name) in bad.iter().enumerate() {
+        let iso = dir.0.join(format!("{i}.iso"));
+        let exe = entry(40, 0x54, 0x20, "default.xex");
+        let table = table(&[exe, entry(41, 1, 0x20, name)]);
+        build_iso(&iso, 0, 1 << 20, &table, &xex());
+        let error = format!("{:#}", iso_to_xex(&iso, &out).expect_err(name));
+        let reason = ["unsupported name", "repeated name"][(*name == "DEFAULT.XEX") as usize];
+        assert!(error.contains(reason), "{name:?}: {error}");
+        assert!(!out.exists(), "{name:?}");
+    }
+}
+
+#[test]
+fn files_larger_than_the_iso_in_total_are_rejected() {
+    let dir = Dir::new("total");
+    let (iso, out) = (dir.0.join("game.iso"), dir.0.join("game"));
+    let table = table(&[
+        entry(40, 600 << 10, 0x20, "default.xex"),
+        entry(40, 600 << 10, 0x20, "z"),
+    ]);
+    build_iso(&iso, 0, 1 << 20, &table, &xex());
+    let error = format!("{:#}", iso_to_xex(&iso, &out).unwrap_err());
+    assert!(error.contains("larger than the ISO"), "{error}");
+    assert!(!out.exists());
 }
 
 #[test]
@@ -310,14 +451,16 @@ fn failure_midway_reports_the_incomplete_folder() {
     let iso = dir.0.join("game.iso");
     build_game(&iso, 0, 1 << 20, 0x1000);
     // The path barely fits in PATH_MAX (4096): the folder can be created, its contents cannot.
-    let padding = "/.".repeat((4070 - dir.0.as_os_str().len()) / 2);
+    let padding = "/.".repeat((4082 - dir.0.as_os_str().len()) / 2);
     let out = PathBuf::from(format!("{}{padding}/god", dir.0.display()));
 
-    let error = iso_to_god(&iso, &out).unwrap_err().to_string();
-    assert!(error.contains(out.to_str().unwrap()), "{error}");
-    assert!(error.contains("incomplete"), "{error}");
-    assert!(error.contains("deleted by hand"), "{error}");
-    assert!(dir.0.join("god").is_dir());
+    for convert in [iso_to_god, iso_to_xex] {
+        let error = convert(&iso, &out).unwrap_err().to_string();
+        assert!(error.contains(out.to_str().unwrap()), "{error}");
+        assert!(error.contains("incomplete"), "{error}");
+        assert!(error.contains("deleted by hand"), "{error}");
+        fs::remove_dir(dir.0.join("god")).unwrap();
+    }
 }
 
 /// Minimal STFS header; offsets come from Free60.
@@ -501,6 +644,12 @@ fn real_xex() {
         let header = iso_to_god(&iso, &ours).unwrap();
         println!("{name}: {}", header.strip_prefix(&ours).unwrap().display());
         println!("{:#?}", detect(&ours).unwrap());
+
+        let extracted = dir.0.join(format!("{name}-xex"));
+        iso_to_xex(&iso, &extracted).unwrap();
+        let copy = fs::read(extracted.join("default.xex")).unwrap();
+        assert!(copy.starts_with(&exe) && copy.len() == size as usize);
+        println!("{:#?}", detect(&extracted).unwrap());
 
         let Ok(original) = std::env::var("POLARIS_ISO2GOD") else {
             println!("{name}: not compared with the original");
