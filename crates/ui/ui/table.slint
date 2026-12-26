@@ -135,9 +135,9 @@ export component GameTable inherits FocusScope {
                     Tick { on: root.all-ticked; }
                 }
                 Rectangle { width: 28px; }
-                Header { label: "Game"; sorted: root.has-sort && root.sorted == Column.name; ascending: root.ascending; sort => { root.sort(Column.name); } horizontal-stretch: 1; }
-                Header { label: "Size"; right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; sort => { root.sort(Column.size); } width: root.size-width; }
-                Header { label: "Status"; sorted: root.has-sort && root.sorted == Column.status; ascending: root.ascending; sort => { root.sort(Column.status); } width: root.status-width; }
+                Header { label: @tr("Game"); sorted: root.has-sort && root.sorted == Column.name; ascending: root.ascending; sort => { root.sort(Column.name); } horizontal-stretch: 1; }
+                Header { label: @tr("Size"); right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; sort => { root.sort(Column.size); } width: root.size-width; }
+                Header { label: @tr("Status"); sorted: root.has-sort && root.sorted == Column.status; ascending: root.ascending; sort => { root.sort(Column.status); } width: root.status-width; }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
         }
@@ -166,7 +166,7 @@ export component GameTable inherits FocusScope {
                         }
                     }
                 }
-                Rectangle { x: 0; width: 3px; background: row.current ? Theme.lime : transparent; }
+                Rectangle { x: 0; width: 3px; background: row.current ? Theme.accent : transparent; }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; opacity: 0.6; }
                 HorizontalLayout {
                     padding-left: 14px;
@@ -190,7 +190,7 @@ export component GameTable inherits FocusScope {
                                 text: row.status;
                                 horizontal-stretch: 1;
                                 font-weight: row.tone == Tone.plain ? 400 : 600;
-                                color: row.tone == Tone.bad ? Theme.error : row.tone == Tone.good ? Theme.lime : Theme.text;
+                                color: row.tone == Tone.bad ? Theme.error : row.tone == Tone.good ? Theme.accent : Theme.text;
                                 accessible-role: none;
                             }
                             if row.progress >= 0: Label { text: round(row.progress * 100) + "%"; font-weight: 600; accessible-role: none; }
@@ -203,7 +203,7 @@ export component GameTable inherits FocusScope {
     }
     Rectangle {
         border-width: 2px;
-        border-color: Theme.lime;
+        border-color: Theme.accent;
         border-radius: 11px;
         opacity: root.has-focus ? 1 : 0;
         animate opacity { duration: Theme.focus; easing: ease-out; }

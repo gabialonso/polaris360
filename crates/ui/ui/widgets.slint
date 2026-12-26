@@ -58,7 +58,7 @@ export component Pressable inherits FocusScope {
         height: parent.height + 6px;
         border-radius: root.radius + 3px;
         border-width: 2px;
-        border-color: Theme.lime;
+        border-color: Theme.accent;
         opacity: root.has-focus ? 1 : 0;
         animate opacity { duration: Theme.focus; easing: ease-out; }
     }
@@ -73,7 +73,7 @@ export component Button inherits Pressable {
     Rectangle {
         border-radius: root.radius;
         opacity: root.active ? 1 : 0.45;
-        background: root.primary ? (root.hovered ? Theme.lime-hover : Theme.lime) : root.hovered ? Theme.hover : Theme.raised;
+        background: root.primary ? (root.hovered ? Theme.accent-hover : Theme.accent) : root.hovered ? Theme.hover : Theme.raised;
         animate background { duration: Theme.focus; }
         HorizontalLayout {
             padding-left: 15px;
@@ -82,13 +82,13 @@ export component Button inherits Pressable {
             alignment: center;
             if root.icon.width > 0: VerticalLayout {
                 alignment: center;
-                Icon { source: root.icon; tint: root.primary ? Theme.on-lime : Theme.text; }
+                Icon { source: root.icon; tint: root.primary ? Theme.on-accent : Theme.text; }
             }
             Label {
                 text: root.label;
                 font-size: root.size;
                 font-weight: root.primary ? 600 : 400;
-                color: root.primary ? Theme.on-lime : Theme.text;
+                color: root.primary ? Theme.on-accent : Theme.text;
                 accessible-role: none;
             }
         }
@@ -106,12 +106,12 @@ export component NavItem inherits Pressable {
     accessible-item-selected: current;
     Rectangle {
         border-radius: root.radius;
-        background: root.current ? Theme.lime : root.hovered ? Theme.raised : transparent;
+        background: root.current ? Theme.accent : root.hovered ? Theme.raised : transparent;
     }
     Icon {
         x: root.compact ? (parent.width - self.width) / 2 : 12px;
         source: root.icon;
-        tint: root.current ? Theme.on-lime : Theme.text;
+        tint: root.current ? Theme.on-accent : Theme.text;
     }
     if !root.compact: HorizontalLayout {
         padding-left: 44px;
@@ -120,14 +120,14 @@ export component NavItem inherits Pressable {
             text: root.label;
             font-size: Theme.name;
             font-weight: root.current ? 600 : 400;
-            color: root.current ? Theme.on-lime : Theme.text;
+            color: root.current ? Theme.on-accent : Theme.text;
             horizontal-stretch: 1;
             accessible-role: none;
         }
         Label {
             text: root.count;
             font-size: Theme.small;
-            color: root.current ? Theme.on-lime : Theme.text-2;
+            color: root.current ? Theme.on-accent : Theme.text-2;
         }
     }
 }
@@ -143,7 +143,7 @@ export component Chip inherits Pressable {
     accessible-checked: current;
     Rectangle {
         border-radius: root.radius;
-        background: root.current ? Theme.lime : root.hovered ? Theme.raised : transparent;
+        background: root.current ? Theme.accent : root.hovered ? Theme.raised : transparent;
     }
     HorizontalLayout {
         padding-left: 12px;
@@ -152,7 +152,7 @@ export component Chip inherits Pressable {
             text: root.label;
             font-size: 16px;
             font-weight: root.current || root.problem ? 600 : 400;
-            color: root.current ? Theme.on-lime : root.problem ? Theme.error : Theme.text-2;
+            color: root.current ? Theme.on-accent : root.problem ? Theme.error : Theme.text-2;
             accessible-role: none;
         }
     }
@@ -163,7 +163,7 @@ export component Bar {
     in property <string> label: "Progress";
     height: 8px;
     accessible-role: progress-indicator;
-    accessible-label: label;
+    accessible-label: @tr("Progress");
     accessible-value: round(value * 100);
     accessible-value-minimum: 0;
     accessible-value-maximum: 100;
@@ -175,7 +175,7 @@ export component Bar {
         x: 0;
         width: parent.width * clamp(root.value, 0, 1);
         border-radius: self.height / 2;
-        background: Theme.lime;
+        background: Theme.accent;
     }
 }
 
@@ -185,7 +185,7 @@ export component Capacity {
     in property <float> selected;
     height: 14px;
     accessible-role: progress-indicator;
-    accessible-label: "Space on the drive after copying";
+    accessible-label: @tr("Space on the drive after copying");
     accessible-value: total <= 0 ? 0 : round(min(1, (used + selected) / total) * 100);
     accessible-value-minimum: 0;
     accessible-value-maximum: 100;
@@ -201,7 +201,7 @@ export component Capacity {
         if root.total > 0: Rectangle {
             x: parent.width * root.used / root.total;
             width: min(parent.width - self.x, parent.width * root.selected / root.total);
-            background: root.used + root.selected > root.total ? Theme.error-fill : Theme.lime;
+            background: root.used + root.selected > root.total ? Theme.error-fill : Theme.accent;
         }
     }
 }
@@ -213,8 +213,8 @@ export component Tick inherits Rectangle {
     border-radius: 4px;
     border-width: on ? 0px : 1.5px;
     border-color: Theme.outline;
-    background: on ? Theme.lime : transparent;
-    if root.on: Icon { width: 16px; height: 16px; source: Icons.check; tint: Theme.on-lime; }
+    background: on ? Theme.accent : transparent;
+    if root.on: Icon { width: 16px; height: 16px; source: Icons.check; tint: Theme.on-accent; }
 }
 
 export component Field inherits Rectangle {
@@ -231,7 +231,7 @@ export component Field inherits Rectangle {
     height: 40px;
     border-radius: 8px;
     border-width: input.has-focus ? 2px : 1px;
-    border-color: input.has-focus ? Theme.lime : Theme.outline;
+    border-color: input.has-focus ? Theme.accent : Theme.outline;
     background: Theme.window;
     TouchArea {
         mouse-cursor: MouseCursor.text;
@@ -257,8 +257,8 @@ export component Field inherits Rectangle {
         single-line: true;
         color: Theme.text;
         font-size: Theme.body;
-        selection-background-color: Theme.lime;
-        selection-foreground-color: Theme.on-lime;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
         accessible-label: root.placeholder;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(); }

@@ -1,0 +1,211 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Polaris360 0.1.1\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-26\n"
+"PO-Revision-Date: 2026-12-26\n"
+"Last-Translator: \n"
+"Language-Team: Spanish\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Queue"
+msgstr "Cola"
+
+msgid "Library"
+msgstr "Biblioteca"
+
+msgid "Covers"
+msgstr "Portadas"
+
+msgid "Copy to USB"
+msgstr "Copiar a USB"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Paste links"
+msgstr "Pegar enlaces"
+
+msgid "Copy to USB"
+msgstr "Copiar a USB"
+
+msgid "Search name or TitleID"
+msgstr "Buscar nombre o TitleID"
+
+msgid "Paste one or more links and press Enter"
+msgstr "Pegue uno o más enlaces y presione Enter"
+
+msgid "Add to queue"
+msgstr "Añadir a la cola"
+
+msgid "No game matches"
+msgstr "No hay juegos que coincidan"
+
+msgid "The queue is empty"
+msgstr "La cola está vacía"
+
+msgid "No covers yet"
+msgstr "Todavía no hay portadas"
+
+msgid "No games yet"
+msgstr "Todavía no hay juegos"
+
+msgid "Press Esc to clear the search, or choose All."
+msgstr "Presione Esc para borrar la búsqueda, o elija Todos."
+
+msgid "Paste a link above to start."
+msgstr "Pegue un enlace arriba para empezar."
+
+msgid "Finished games will appear here."
+msgstr "Los juegos terminados aparecerán aquí."
+
+msgid "Select or deselect"
+msgstr "Seleccionar o deseleccionar"
+
+msgid "Edit cover"
+msgstr "Editar portada"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Remove from the list"
+msgstr "Eliminar de la lista"
+
+msgid "Drop the links to add them"
+msgstr "Suelte los enlaces para añadirlos"
+
+msgid "Plug in a USB drive"
+msgstr "Conecte una unidad USB"
+
+msgid "Where to copy"
+msgstr "Dónde copiar"
+
+msgid "It has to be formatted as FAT32. Nothing on it will be deleted or replaced."
+msgstr "Tiene que estar formateada como FAT32. Nada de lo que contenga se borrará ni reemplazará."
+
+msgid "Tick the games you want below"
+msgstr "Marque los juegos que desea abajo"
+
+msgid "Not enough space"
+msgstr "No hay suficiente espacio"
+
+msgid "Free now"
+msgstr "Libre ahora"
+
+msgid "Left after"
+msgstr "Queda después"
+
+msgid "GB free of"
+msgstr "GB libres de"
+
+msgid "No USB drive"
+msgstr "Sin unidad USB"
+
+msgid "Plug one in to copy games."
+msgstr "Conecte una para copiar juegos."
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "More languages will come later"
+msgstr "Más idiomas llegarán más adelante"
+
+msgid "English"
+msgstr "Español"
+
+msgid "Download folder"
+msgstr "Carpeta de descarga"
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "Advanced options"
+msgstr "Opciones avanzadas"
+
+msgid "Simultaneous downloads"
+msgstr "Descargas simultáneas"
+
+msgid "How many files download at once"
+msgstr "Cuántos archivos se descargan a la vez"
+
+msgid "Fewer downloads"
+msgstr "Menos descargas"
+
+msgid "More downloads"
+msgstr "Más descargas"
+
+msgid "ISO images"
+msgstr "Imágenes ISO"
+
+msgid "GOD uses small files that fit any drive the console reads"
+msgstr "GOD usa archivos pequeños que caben en cualquier unidad que lea la consola"
+
+msgid "Convert to GOD"
+msgstr "Convertir a GOD"
+
+msgid "Keep XEX folder"
+msgstr "Mantener carpeta XEX"
+
+msgid "Link"
+msgstr "Enlace"
+
+msgid "Download"
+msgstr "Descarga"
+
+msgid "Extract"
+msgstr "Extraer"
+
+msgid "Detect"
+msgstr "Detectar"
+
+msgid "Convert"
+msgstr "Convertir"
+
+msgid "Cover"
+msgstr "Portada"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Verify"
+msgstr "Verificar"
+
+msgid "No cover yet"
+msgstr "Todavía no hay portada"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Game"
+msgstr "Juego"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Select all"
+msgstr "Seleccionar todo"
+
+msgid "Ascending"
+msgstr "Ascendente"
+
+msgid "Descending"
+msgstr "Descendente"
+
+msgid "games,"
+msgstr "juegos,"
+
+msgid "selected"
+msgstr "seleccionados"
+
+msgid "missing"
+msgstr "faltantes"

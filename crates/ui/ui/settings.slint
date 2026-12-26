@@ -33,12 +33,12 @@ component Choice inherits Pressable {
     accessible-checked: current;
     Rectangle {
         border-radius: 8px;
-        background: root.current ? Theme.lime : root.hovered ? Theme.hover : Theme.raised;
+        background: root.current ? Theme.accent : root.hovered ? Theme.hover : Theme.raised;
     }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        Label { text: root.label; font-weight: root.current ? 600 : 400; color: root.current ? Theme.on-lime : Theme.text; accessible-role: none; }
+        Label { text: root.label; font-weight: root.current ? 600 : 400; color: root.current ? Theme.on-accent : Theme.text; accessible-role: none; }
     }
 }
 
@@ -54,15 +54,15 @@ export component Settings {
         Panel {
             VerticalLayout {
                 Option {
-                    label: "Language";
-                    note: "More languages will come later";
-                    Label { text: "English"; font-weight: 600; }
+                    label: @tr("Language");
+                    note: @tr("More languages will come later");
+                    Label { text: @tr("English"); font-weight: 600; }
                 }
                 Rectangle { height: 1px; background: Theme.line; }
                 Option {
-                    label: "Download folder";
+                    label: @tr("Download folder");
                     note: root.folder;
-                    Button { label: "Change"; clicked => { root.change-folder(); } }
+                    Button { label: @tr("Change"); clicked => { root.change-folder(); } }
                 }
             }
         }
@@ -71,7 +71,7 @@ export component Settings {
                 Pressable {
                     height: 56px;
                     radius: 12px;
-                    label: "Advanced options";
+                    label: @tr("Advanced options");
                     accessible-expandable: true;
                     accessible-expanded: root.advanced;
                     clicked => { root.advanced = !root.advanced; }
@@ -79,7 +79,7 @@ export component Settings {
                         padding-left: 24px;
                         spacing: 12px;
                         VerticalLayout { alignment: center; Icon { source: root.advanced ? Icons.down : Icons.right; } }
-                        Label { text: "Advanced options"; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; accessible-role: none; }
+                        Label { text: @tr("Advanced options"); font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; accessible-role: none; }
                     }
                 }
                 Rectangle {
@@ -91,22 +91,22 @@ export component Settings {
                         height: 146px;
                         Rectangle { height: 1px; background: Theme.line; }
                         Option {
-                            label: "Simultaneous downloads";
-                            note: "How many files download at once";
+                            label: @tr("Simultaneous downloads");
+                            note: @tr("How many files download at once");
                             HorizontalLayout {
-                                Button { label: "-"; width: 40px; active: root.options.downloads > 1; accessible-label: "Fewer downloads"; clicked => { root.options.downloads -= 1; } }
+                                Button { label: "-"; width: 40px; active: root.options.downloads > 1; accessible-label: @tr("Fewer downloads"); clicked => { root.options.downloads -= 1; } }
                                 Label { text: root.options.downloads; width: 52px; horizontal-alignment: center; font-weight: 600; accessible-live-region: polite; }
-                                Button { label: "+"; width: 40px; active: root.options.downloads < 5; accessible-label: "More downloads"; clicked => { root.options.downloads += 1; } }
+                                Button { label: "+"; width: 40px; active: root.options.downloads < 5; accessible-label: @tr("More downloads"); clicked => { root.options.downloads += 1; } }
                             }
                         }
                         Rectangle { height: 1px; background: Theme.line; }
                         Option {
-                            label: "ISO images";
-                            note: "GOD uses small files that fit any drive the console reads";
+                            label: @tr("ISO images");
+                            note: @tr("GOD uses small files that fit any drive the console reads");
                             HorizontalLayout {
                                 spacing: 6px;
-                                Choice { label: "Convert to GOD"; current: root.options.iso-to-god; clicked => { root.options.iso-to-god = true; } }
-                                Choice { label: "Keep XEX folder"; current: !root.options.iso-to-god; clicked => { root.options.iso-to-god = false; } }
+                                Choice { label: @tr("Convert to GOD"); current: root.options.iso-to-god; clicked => { root.options.iso-to-god = true; } }
+                                Choice { label: @tr("Keep XEX folder"); current: !root.options.iso-to-god; clicked => { root.options.iso-to-god = false; } }
                             }
                         }
                     }

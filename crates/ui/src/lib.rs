@@ -13,6 +13,24 @@ slint::include_modules!();
 /// Builds the main window. When `demo` is `None` the core is connected and the
 /// window shows the real queue; `demo` is the number of sample rows otherwise.
 pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
+    // Force Spanish as the UI language. Slint/gettext respects LC_ALL and LANG,
+    // so we set them before any Slint call touches the platform. The bundled
+    // Spanish translation (locales/es/LC_MESSAGES/polaris-ui.po) is then loaded
+    // automatically for every @tr()-marked string.
+    unsafe {
+        std::env::set_var("LC_ALL", "es_ES.UTF-8");
+        std::env::set_var("LANG", "es_ES.UTF-8");
+    }
+
+    // Select the winit windowing backend explicitly so the window opens on
+    // Wayland (native) or X11 (via XWayland). Without this, Slint with
+    // `default-features = false` does not auto-select any platform backend.
+    // This must happen before any other Slint call that touches the platform.
+    let backend = i_slint_backend_winit::Backend::new()?;
+    slint::platform::set_platform(Box::new(backend))
+        .map_err(slint::PlatformError::SetPlatformError)?;
+    // Load the bundled translation matching the locale above.
+    let _ = slint::select_bundled_translation("es");
     slint::set_xdg_app_id("polaris360")?;
     let app = App::new()?;
     Theme::get(&app).set_reduce_motion(system_reduces_motion());

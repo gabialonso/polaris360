@@ -40,7 +40,7 @@ export component Details inherits Panel {
                 alignment: center;
                 spacing: 8px;
                 HorizontalLayout { alignment: center; Icon { width: 56px; height: 56px; source: Icons.case; tint: Theme.outline; } }
-                Label { text: "No cover yet"; color: Theme.text-2; horizontal-alignment: center; }
+                Label { text: @tr("No cover yet"); color: Theme.text-2; horizontal-alignment: center; }
             }
             for case[i] in [root.case-a, root.case-b]: Image {
                 y: 0;
@@ -58,10 +58,10 @@ export component Details inherits Panel {
             Label {
                 text: root.detail.status;
                 horizontal-stretch: 1;
-                color: root.detail.tone == Tone.bad ? Theme.error : root.detail.tone == Tone.good ? Theme.lime : Theme.text;
+                color: root.detail.tone == Tone.bad ? Theme.error : root.detail.tone == Tone.good ? Theme.accent : Theme.text;
                 font-weight: root.detail.tone == Tone.plain ? 400 : 600;
             }
-            if root.detail.progress >= 0: Label { text: round(root.detail.progress * 100) + "%"; font-weight: 600; color: Theme.lime; }
+            if root.detail.progress >= 0: Label { text: round(root.detail.progress * 100) + "%"; font-weight: 600; color: Theme.accent; }
         }
         if root.detail.progress >= 0: Bar { value: root.detail.progress; height: 10px; }
         if root.detail.step >= 0: VerticalLayout {
@@ -71,7 +71,7 @@ export component Details inherits Panel {
                 for step[i] in root.steps: Rectangle {
                     height: 7px;
                     border-radius: 2px;
-                    background: i < root.detail.step ? Theme.done : i > root.detail.step ? Theme.track : root.detail.tone == Tone.bad ? Theme.error-fill : Theme.lime;
+                    background: i < root.detail.step ? Theme.done : i > root.detail.step ? Theme.track : root.detail.tone == Tone.bad ? Theme.error-fill : Theme.accent;
                 }
             }
             Label { text: "Step " + (root.detail.step + 1) + " of 8: " + root.steps[root.detail.step]; font-size: Theme.small; color: Theme.text-2; }
@@ -84,7 +84,7 @@ export component Details inherits Panel {
             padding-top: 6px;
             spacing: 10px;
             Button { label: root.action; horizontal-stretch: 1; clicked => { root.act(); } }
-            if root.closable: Button { label: "Close"; tip: "Esc"; horizontal-stretch: 1; clicked => { root.close(); } }
+            if root.closable: Button { label: @tr("Close"); tip: "Esc"; horizontal-stretch: 1; clicked => { root.close(); } }
         }
     }
 }
