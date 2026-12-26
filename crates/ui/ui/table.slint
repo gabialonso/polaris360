@@ -3,6 +3,8 @@ import { Theme, Icons } from "theme.slint";
 import { Label, Icon, Bar, Tick } from "widgets.slint";
 
 export enum Tone { plain, good, bad }
+// What a row is doing, as an icon.
+export enum Mark { wait, download, extract, detect, convert, pause, ready, alert, lock, usb }
 export enum Column { name, size, status }
 
 export struct Row {
@@ -13,19 +15,29 @@ export struct Row {
     size: float,
     status: string,
     tone: Tone,
+    mark: Mark,
     // Below zero when there is nothing to measure.
     progress: float,
     ticked: bool,
     current: bool,
 }
 
+export component MarkIcon inherits Icon {
+    in property <Mark> mark;
+    in property <Tone> tone;
+    source: mark == Mark.download ? Icons.download : mark == Mark.extract ? Icons.extract : mark == Mark.detect ? Icons.search : mark == Mark.convert ? Icons.convert : mark == Mark.pause ? Icons.pause : mark == Mark.ready ? Icons.ready : mark == Mark.alert ? Icons.alert : mark == Mark.lock ? Icons.lock : mark == Mark.usb ? Icons.usb : Icons.wait;
+    tint: tone == Tone.bad ? Theme.error : tone == Tone.good ? Theme.accent : Theme.text-2;
+}
+
 component Cover inherits Rectangle {
     in property <image> thumb;
-    width: 28px;
-    height: 39px;
-    border-radius: 2px;
+    width: 34px;
+    height: 46px;
+    border-radius: 3px;
+    border-width: thumb.width > 0 ? 0px : 1px;
+    border-color: Theme.outline;
     clip: true;
-    background: Theme.raised;
+    background: Theme.panel;
     if root.thumb.width > 0: Image { width: 100%; height: 100%; source: root.thumb; accessible-role: none; }
     if root.thumb.width == 0: Icon { source: Icons.case; tint: Theme.text-2; }
 }
@@ -76,7 +88,7 @@ export component GameTable inherits FocusScope {
     callback tick-all;
     callback open;
 
-    property <length> row-height: 54px;
+    property <length> row-height: 56px;
     property <length> size-width: 90px;
     property <length> status-width: max(210px, min(320px, self.width * 0.34));
     property <int> page: max(1, floor(list.height / row-height) - 1);
@@ -118,7 +130,8 @@ export component GameTable inherits FocusScope {
 
     VerticalLayout {
         Rectangle {
-            height: 36px;
+            height: 38px;
+            background: #181d19;
             HorizontalLayout {
                 padding-left: 14px;
                 padding-right: 14px;
@@ -134,17 +147,17 @@ export component GameTable inherits FocusScope {
                     clicked => { root.tick-all(); }
                     Tick { on: root.all-ticked; }
                 }
-                Rectangle { width: 28px; }
+                Rectangle { width: 34px; }
                 Header { label: "Juego"; sorted: root.has-sort && root.sorted == Column.name; ascending: root.ascending; sort => { root.sort(Column.name); } horizontal-stretch: 1; }
-                Header { label: "Tamaño"; right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; sort => { root.sort(Column.size); } width: root.size-width; }
                 Header { label: "Estado"; sorted: root.has-sort && root.sorted == Column.status; ascending: root.ascending; sort => { root.sort(Column.status); } width: root.status-width; }
+                Header { label: "Tamaño"; right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; sort => { root.sort(Column.size); } width: root.size-width; }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
         }
         list := ListView {
             for row[i] in root.rows: Rectangle {
                 height: root.row-height;
-                background: row.current ? Theme.current : hit.has-hover ? Theme.raised : row.ticked ? Theme.ticked : transparent;
+                background: row.current ? Theme.current : hit.has-hover ? Theme.hover.with-alpha(0.5) : row.ticked ? Theme.ticked : transparent;
                 accessible-role: list-item;
                 accessible-label: row.name + ", " + row.size.to-fixed(1) + " GB, " + row.status + (row.progress < 0 ? "" : " " + round(row.progress * 100) + "%");
                 accessible-item-index: i;
@@ -167,7 +180,7 @@ export component GameTable inherits FocusScope {
                     }
                 }
                 Rectangle { x: 0; width: 3px; background: row.current ? Theme.accent : transparent; }
-                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; opacity: 0.6; }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.row-line; }
                 HorizontalLayout {
                     padding-left: 14px;
                     padding-right: 14px;
@@ -180,23 +193,22 @@ export component GameTable inherits FocusScope {
                     }
                     VerticalLayout { alignment: center; Cover { thumb: row.thumb; } }
                     Label { text: row.name; font-size: Theme.name; font-weight: row.detected ? 600 : 400; horizontal-stretch: 1; accessible-role: none; }
-                    Label { text: row.size <= 0 ? "" : row.size < 0.1 ? max(1, round(row.size * 1000)) + " MB" : row.size.to-fixed(1) + " GB"; width: root.size-width; horizontal-alignment: right; accessible-role: none; }
+                    VerticalLayout { alignment: center; MarkIcon { mark: row.mark; tone: row.tone; } }
                     VerticalLayout {
-                        width: root.status-width;
+                        width: root.status-width - 34px;
                         alignment: center;
                         spacing: 4px;
                         HorizontalLayout {
                             Label {
-                                text: row.status;
+                                text: row.progress < 0 ? row.status : row.status + " · " + round(row.progress * 100) + "%";
                                 horizontal-stretch: 1;
-                                font-weight: row.tone == Tone.plain ? 400 : 600;
-                                color: row.tone == Tone.bad ? Theme.error : row.tone == Tone.good ? Theme.accent : Theme.text;
+                                color: row.tone == Tone.bad ? Theme.error : row.tone == Tone.good ? Theme.accent : Theme.text-2;
                                 accessible-role: none;
                             }
-                            if row.progress >= 0: Label { text: round(row.progress * 100) + "%"; font-weight: 600; accessible-role: none; }
                         }
                         if row.progress >= 0: Bar { value: row.progress; accessible-role: none; }
                     }
+                    Label { text: row.size <= 0 ? "" : row.size < 0.1 ? max(1, round(row.size * 1000)) + " MB" : row.size.to-fixed(1) + " GB"; width: root.size-width; horizontal-alignment: right; accessible-role: none; }
                 }
             }
         }
@@ -205,7 +217,7 @@ export component GameTable inherits FocusScope {
         border-width: 2px;
         border-color: Theme.accent;
         border-radius: 11px;
-        opacity: root.has-focus ? 1 : 0;
-        animate opacity { duration: Theme.focus; easing: ease-out; }
+        visible: root.has-focus;
+        opacity: 0.35;
     }
 }

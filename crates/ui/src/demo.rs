@@ -87,7 +87,7 @@ pub fn games(extra: usize) -> Vec<Game> {
             Game {
                 title_id: "FFED0E15".into(),
                 time_left: "1 min".into(),
-                ..queued("Sunken Light", 4.9, "GOD", 5, 0.8, "Armando la carátula")
+                ..queued("Sunken Light", 4.9, "GOD", 3, 0.8, "Identificando")
             },
             "sunken-light"
         ),
@@ -98,14 +98,17 @@ pub fn games(extra: usize) -> Vec<Game> {
             }),
             "orbit-nine"
         ),
-        failed(queued(
-            "Quiet_Island.rar",
-            3.7,
-            "RAR",
-            2,
-            0.0,
-            "Falta la contraseña",
-        )),
+        failed(Game {
+            locked: true,
+            ..queued(
+                "Quiet_Island.rar",
+                3.7,
+                "RAR",
+                2,
+                0.0,
+                "Falta la contraseña",
+            )
+        }),
         Game {
             state: State::Waiting,
             progress: -1.0,
@@ -164,6 +167,7 @@ pub fn drives() -> Vec<Drive> {
             name: "GAMES".into(),
             capacity: 64.0,
             free: 41.0,
+            mounted: true,
             ..Drive::default()
         },
         Drive {

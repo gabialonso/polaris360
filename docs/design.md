@@ -1,7 +1,7 @@
 # Polaris360 design
 
 A desktop app for copying games to a USB drive: paste links, pick the drive, copy.
-It is plain on purpose: a dark window, flat panels and one main action per screen. Nothing should need a manual.
+It is plain on purpose: a dark window, flat panels and one main action per screen. The Guide page explains the process and the symbols.
 
 Reference screens: [`mockups/desktop`](mockups/desktop) (Spanish) and [`mockups/desktop-en`](mockups/desktop-en). The first, brighter version is kept in [`mockups/desktop-v1`](mockups/desktop-v1) for reference only. Icon: [`brand/icon.svg`](brand/icon.svg). Measures are logical pixels in a maximised 1920x1080 window.
 
@@ -19,12 +19,12 @@ Reference screens: [`mockups/desktop`](mockups/desktop) (Spanish) and [`mockups/
 | Area | Size | Content |
 |---|---|---|
 | Title bar | set by the system | Breeze style; the mockups draw one. Title: `Queue — Polaris360` |
-| Sidebar | 236 wide | Queue, Library, Covers, Copy to USB, Settings; USB card at the bottom |
-| Main | fills the rest | Toolbar, then the list |
+| Sidebar | 236 wide | Queue, Library, Covers, Copy to USB, Settings, Guide; USB card at the bottom |
+| Main | fills the rest | Paste field, then the list |
 | Details | 380 wide | Case, title, a few facts, two buttons |
 | Status bar | 32 high | What is running; free disk space |
 
-**Minimum window: 1100x680.** Proposals, not yet built:
+**Minimum window: 1100x680.**
 - Below 1400 wide, the details panel closes; a row click or a button opens it over the list.
 - Below 1200 wide, the sidebar shows icons only.
 - Table columns hide in this order: size, status detail. Name and status always stay.

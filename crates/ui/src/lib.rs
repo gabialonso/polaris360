@@ -145,17 +145,19 @@ fn connect(
                 Action::Pause if engine.paused => engine.paused = false,
                 Action::Pause => engine.pause(),
                 Action::Retry => engine.retry()?,
-                Action::Remove => {
+                Action::Remove | Action::DeleteFiles => {
+                    let delete = action == Action::DeleteFiles;
                     let table = &screen.table;
                     let ticked = table.rows.iter().filter(|g| table.ticked.contains(g));
                     let dirs: BTreeSet<_> = ticked.map(|&g| table.games[g].dir.clone()).collect();
                     for dir in &dirs {
-                        engine.queue.remove(dir)?;
+                        engine.remove(dir, delete)?;
                     }
-                    engine.say(
-                        "Quitado de la lista. Los archivos siguen en la carpeta de descarga",
-                        false,
-                    );
+                    if !delete {
+                        let text =
+                            "Quitado de la lista. Los archivos siguen en la carpeta de descarga";
+                        engine.say(text, false);
+                    }
                 }
                 Action::ChangeImage => {
                     if let Some(game) = screen.table.current() {
@@ -179,7 +181,12 @@ fn connect(
                 Action::OpenFolder => {
                     let folder = engine.queue.folder()?;
                     std::fs::create_dir_all(&folder)?;
-                    std::process::Command::new("xdg-open").arg(folder).spawn()?;
+                    open(&folder)?;
+                }
+                Action::OpenGame => {
+                    if let Some(game) = screen.table.current() {
+                        open(&screen.table.games[game].dir)?;
+                    }
                 }
                 Action::SaveOptions => {
                     let options = app.get_options();
@@ -234,6 +241,13 @@ fn connect(
     Ok(())
 }
 
+fn open(folder: &std::path::Path) -> std::io::Result<()> {
+    std::process::Command::new("xdg-open")
+        .arg(folder)
+        .spawn()
+        .map(drop)
+}
+
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
 }
@@ -283,6 +297,7 @@ impl Screen {
         app.set_copy_size(table.to_copy().map(|g| g.size).sum());
         app.set_queue_count(table.count(Page::Queue, Filter::All) as i32);
         app.set_library_count(table.count(Page::Library, Filter::All) as i32);
+        app.set_missing_count(table.count(Page::Covers, Filter::NoCover) as i32);
         app.set_problem_count(table.count(Page::Queue, Filter::Problems) as i32);
         app.set_active_count(table.count(Page::Queue, Filter::Active) as i32);
         let locked = table.games.iter().find(|game| game.locked);
@@ -332,10 +347,7 @@ impl Screen {
             let load = || {
                 let id = u32::from_str_radix(&game.title_id, 16).unwrap_or_default();
                 let path = engine.cover_image(id);
-                match engine::thumbnail(&path) {
-                    Some(thumb) => (thumb, Image::load_from_path(&path).unwrap_or_default()),
-                    None => Default::default(),
-                }
+                engine::pictures(&path).unwrap_or_default()
             };
             let covers = self
                 .covers
@@ -462,6 +474,25 @@ fn status(game: &Game, page: Page, ticked: bool) -> (&str, Tone) {
     }
 }
 
+fn mark(game: &Game, page: Page) -> Mark {
+    match game.state {
+        _ if game.locked => Mark::Lock,
+        State::Failed => Mark::Alert,
+        State::Paused => Mark::Pause,
+        State::Waiting => Mark::Wait,
+        State::Ready if page == Page::Covers && game.thumb.size().width == 0 => Mark::Alert,
+        State::Ready if page == Page::Covers => Mark::Ready,
+        State::Ready if game.on_usb && page != Page::Queue => Mark::Usb,
+        State::Ready => Mark::Ready,
+        State::Working => match game.step {
+            2 => Mark::Extract,
+            3 => Mark::Detect,
+            4 => Mark::Convert,
+            _ => Mark::Download,
+        },
+    }
+}
+
 fn progress(game: &Game, page: Page) -> f32 {
     if page == Page::Queue {
         game.progress
@@ -479,6 +510,7 @@ fn row(game: &Game, page: Page, ticked: bool, current: bool) -> Row {
         size: game.size,
         status: status.into(),
         tone,
+        mark: mark(game, page),
         progress: progress(game, page),
         ticked,
         current,
@@ -510,6 +542,7 @@ fn detail(game: &Game, page: Page) -> Detail {
         name: (&game.name).into(),
         status: status.into(),
         tone,
+        mark: mark(game, page),
         progress: progress(game, page),
         step: if page == Page::Queue { game.step } else { -1 },
         message: (&game.message).into(),

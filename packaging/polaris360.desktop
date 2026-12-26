@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Polaris360
+GenericName=Xbox 360 game preparation
+GenericName[es]=Preparador de juegos de Xbox 360
+Comment=Download, convert and copy your Xbox 360 games to a USB drive
+Comment[es]=Descargá, convertí y copiá tus juegos de Xbox 360 a un USB
+Exec=polaris360
+Icon=polaris360
+Terminal=false
+StartupNotify=true
+StartupWMClass=polaris360
+Categories=Utility;FileTools;
+Keywords=xbox360;aurora;god;iso;usb;

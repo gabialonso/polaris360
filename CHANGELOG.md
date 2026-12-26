@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-26
+
 ### Fixed
 - The window follows the queue: progress, speed and errors appear on their own, and pasting links no longer freezes it.
 - Copy to USB works. It used to look for a file named after the game and never found it. It now shows progress, can be cancelled, and resumes.
@@ -12,10 +14,20 @@
 - The help of `polaris` lists the commands that exist.
 
 ### Added
+- RPM package for Fedora, with its dependencies, menu entry and icon; GitHub builds it on every push.
+- Guide page (F1): the four steps, what each symbol means, and common questions. The empty list shows the steps too.
+- An icon for each state, and icons on the buttons.
+- Remove can also delete the downloaded files, after asking. The USB drive is never touched.
+- New logo.
 - Password field for protected archives; the password is never stored.
 - Settings that are saved: download folder, simultaneous downloads, and ISO as GOD or as a folder.
 - Covers from an image of yours, copied to `Caratulas` on the drive.
 - Drives can be mounted and ejected from the window.
+
+### Changed
+- USB copy: small files are written and checked in batches, and large ones are read and written at the same time.
+- Pausing and closing no longer wait about 3 s for aria2, which now writes to disk in larger blocks.
+- The window follows the reference screens: no toolbar, paste field and main button above the list, quieter borders.
 
 ### Removed
 - Placeholder covers, which were written next to the downloaded game.

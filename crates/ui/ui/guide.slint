@@ -1,0 +1,109 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Label, Icon, Panel } from "widgets.slint";
+import { Mark, MarkIcon, Tone } from "table.slint";
+
+struct Step { icon: image, title: string, text: string }
+struct State { mark: Mark, tone: Tone, text: string }
+struct Answer { question: string, answer: string }
+
+component Heading inherits Label {
+    font-size: Theme.heading;
+    font-weight: 600;
+}
+
+component Note inherits Text {
+    color: Theme.text-2;
+    font-size: Theme.body;
+    wrap: word-wrap;
+}
+
+// The whole process as numbered cards, side by side.
+export component Steps inherits HorizontalLayout {
+    property <[Step]> steps: [
+        { icon: Icons.link, title: "Pegá el enlace", text: "Copiá el enlace de tu juego y tocá Pegar enlace. Sirven MediaFire, Pixeldrain, Internet Archive y enlaces directos." },
+        { icon: Icons.download, title: "Esperá", text: "Se descarga, se extrae y se prepara solo. Podés cerrar la ventana: después sigue donde quedó." },
+        { icon: Icons.usb, title: "Copialo al USB", text: "Conectá un USB en FAT32, marcá los juegos listos y tocá Copiar. No se borra nada de lo que ya tenés." },
+        { icon: Icons.eject, title: "Llevalo a la consola", text: "Tocá Expulsar antes de sacar el USB. Conectalo a la consola y buscá el juego en Aurora." },
+    ];
+    spacing: 14px;
+    for step[i] in steps: Panel {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        accessible-role: list-item;
+        accessible-label: "Paso " + (i + 1) + ": " + step.title;
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: Theme.current;
+                    Icon { width: 24px; height: 24px; source: step.icon; tint: Theme.accent; }
+                }
+                Label { text: i + 1; font-size: Theme.title; font-weight: 600; color: Theme.text-3; accessible-role: none; }
+            }
+            Label { text: step.title; font-size: Theme.name; font-weight: 600; }
+            Note { text: step.text; }
+        }
+    }
+}
+
+export component Guide inherits ScrollView {
+    property <[State]> states: [
+        { mark: Mark.download, tone: Tone.plain, text: "Descargando" },
+        { mark: Mark.extract, tone: Tone.plain, text: "Extrayendo" },
+        { mark: Mark.detect, tone: Tone.plain, text: "Identificando" },
+        { mark: Mark.convert, tone: Tone.plain, text: "Convirtiendo" },
+        { mark: Mark.wait, tone: Tone.plain, text: "En espera" },
+        { mark: Mark.ready, tone: Tone.good, text: "Listo para copiar" },
+        { mark: Mark.usb, tone: Tone.good, text: "Ya está en el USB" },
+        { mark: Mark.lock, tone: Tone.bad, text: "Falta la contraseña" },
+        { mark: Mark.alert, tone: Tone.bad, text: "Hubo un problema" },
+    ];
+    property <[Answer]> answers: [
+        { question: "Me pide una contraseña", answer: "Es la del archivo comprimido. Suele estar en la página de donde sacaste el enlace. Escribila arriba de la lista y tocá Extraer." },
+        { question: "Mi USB dice que tiene que ser FAT32", answer: "La consola solo lee ese formato. Formatealo como FAT32 con la herramienta de discos del sistema. Formatear borra todo lo que tiene." },
+        { question: "Una descarga falló", answer: "Tocá Reintentar. Si vuelve a fallar, mirá el motivo en Detalles: lo más común es que el archivo ya no esté en el servidor." },
+        { question: "El juego no aparece en la consola", answer: "En Aurora, revisá que la carpeta Games del USB esté entre las rutas donde busca juegos. Los juegos convertidos a GOD van en la carpeta Content." },
+        { question: "Me quedo sin espacio en la computadora", answer: "Cuando un juego ya esté en el USB, marcalo, tocá Quitar y elegí Borrar los archivos." },
+        { question: "¿Cómo pongo la carátula?", answer: "En Carátulas, elegí el juego y una imagen. Al copiar el juego, la carátula queda en la carpeta Caratulas del USB para instalarla en Aurora." },
+    ];
+    horizontal-scrollbar-policy: always-off;
+    VerticalLayout {
+        padding-right: 14px;
+        spacing: 16px;
+        alignment: start;
+        Heading { text: "Cómo pasar un juego a la consola"; }
+        Steps {}
+        Heading { text: "Qué significa cada símbolo"; }
+        Panel {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                for start in [0, 3, 6]: HorizontalLayout {
+                    for i in 3: HorizontalLayout {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        spacing: 10px;
+                        MarkIcon { mark: root.states[start + i].mark; tone: root.states[start + i].tone; }
+                        Label { text: root.states[start + i].text; horizontal-stretch: 1; }
+                    }
+                }
+            }
+        }
+        Heading { text: "Preguntas frecuentes"; }
+        for item in root.answers: Panel {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 4px;
+                Label { text: item.question; font-size: Theme.name; font-weight: 600; }
+                Note { text: item.answer; }
+            }
+        }
+    }
+}

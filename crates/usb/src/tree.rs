@@ -2,19 +2,27 @@
 
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
 use nix::fcntl::{AT_FDCWD, PosixFadviseAdvice, RenameFlags, posix_fadvise as fadvise, renameat2};
+use nix::libc;
 use nix::sys::statvfs::fstatvfs;
+use nix::unistd::syncfs;
 use sha1::{Digest, Sha1};
 
 use crate::Progress;
 
 const BLOCK: u64 = 8 << 20;
+/// Small files are written together up to these limits.
+const BATCH_BYTES: u64 = 64 << 20;
+const BATCH_FILES: usize = 256;
+type Hash = sha1::digest::Output<Sha1>;
 /// Limit of FATX, the console's file system.
 const MAX_NAME: usize = 42;
 
@@ -214,16 +222,25 @@ pub fn copy(items: &[Item], root: &File, progress: &mut dyn FnMut(Progress) -> b
             item.to.display()
         );
     }
-    for item in missing {
+    let (dirs, files): (Vec<_>, Vec<_>) = missing.into_iter().partition(|item| item.dir);
+    for item in dirs {
         let to = base.join(&item.to);
-        let result = if !item.dir {
-            copy_file(item, &base, &mut meter)
-        } else if to.is_dir() {
-            Ok(())
-        } else {
-            fs::create_dir(&to).map_err(Into::into)
-        };
-        result.with_context(|| format!("could not copy {}", item.to.display()))?;
+        if !to.is_dir() {
+            fs::create_dir(&to).with_context(|| format!("could not copy {}", item.to.display()))?;
+        }
+    }
+    let mut files = files.as_slice();
+    while !files.is_empty() {
+        let mut size = 0;
+        let full = files.iter().position(|item| {
+            size += item.size;
+            size > BATCH_BYTES
+        });
+        // A file larger than a batch goes on its own.
+        let len = full.unwrap_or(files.len()).clamp(1, BATCH_FILES);
+        let (batch, rest) = files.split_at(len.min(files.len()));
+        copy_batch(batch, root, &base, &mut meter)?;
+        files = rest;
     }
     for item in items.iter().filter(|i| i.dir) {
         File::open(base.join(&item.to))
@@ -233,55 +250,133 @@ pub fn copy(items: &[Item], root: &File, progress: &mut dyn FnMut(Progress) -> b
     root.sync_all().context("could not sync the root folder")
 }
 
-fn copy_file(item: &Item, base: &Path, meter: &mut Meter) -> Result<()> {
-    let part = base.join(part(item));
-    match fs::remove_file(&part) {
-        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
-        _ => {}
+/// Files get their final name only once the whole batch is on the drive and matches the source.
+///
+/// Syncing and closing in batches matters on slow drives: each sync rewrites the allocation table,
+/// and with the `flush` option desktops use for FAT, Linux waits 0.1 s every time a file is closed.
+fn copy_batch(batch: &[&Item], root: &File, base: &Path, meter: &mut Meter) -> Result<()> {
+    let parts: Vec<_> = batch.iter().map(|item| base.join(part(item))).collect();
+    for part in &parts {
+        match fs::remove_file(part) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
     }
-    let result = write(item, &part, meter).and_then(|()| {
-        renameat2(
-            AT_FDCWD,
-            &part,
-            AT_FDCWD,
-            &base.join(&item.to),
-            RenameFlags::RENAME_NOREPLACE,
-        )
-        .context("could not rename to the final name")
-    });
+    let result = write_batch(batch, &parts, root, base, meter);
     if result.is_err() {
-        // If the drive is gone, the next copy cleans it up.
-        let _ = fs::remove_file(&part);
+        // If the drive is gone, the next copy cleans them up.
+        for part in &parts {
+            let _ = fs::remove_file(part);
+        }
     }
     result
 }
 
-fn write(item: &Item, part: &Path, meter: &mut Meter) -> Result<()> {
+fn write_batch(
+    batch: &[&Item],
+    parts: &[PathBuf],
+    root: &File,
+    base: &Path,
+    meter: &mut Meter,
+) -> Result<()> {
+    let context = |item: &Item| format!("could not copy {}", item.to.display());
+    let mut written = Vec::new();
+    for (item, part) in batch.iter().zip(parts) {
+        written.push(write(item, part, meter).with_context(|| context(item))?);
+    }
+    let (files, hashes): (Vec<_>, Vec<_>) = written.into_iter().unzip();
+    match files.as_slice() {
+        [file] => file.sync_all()?,
+        _ => syncfs(root)?,
+    }
+    // The wait for each file is spent at the same time.
+    thread::scope(|scope| {
+        for file in files {
+            scope.spawn(move || drop(file));
+        }
+    });
+    for ((item, part), hash) in batch.iter().zip(parts).zip(hashes) {
+        verify(part, hash, meter)
+            .and_then(|()| {
+                let to = base.join(&item.to);
+                renameat2(AT_FDCWD, part, AT_FDCWD, &to, RenameFlags::RENAME_NOREPLACE)
+                    .context("could not rename to the final name")
+            })
+            .with_context(|| context(item))?;
+    }
+    Ok(())
+}
+
+/// Reads and writes at the same time, so that neither disk waits for the other.
+fn write(item: &Item, part: &Path, meter: &mut Meter) -> Result<(File, Hash)> {
     let mut src = File::open(&item.from)?;
     let mut out = File::create_new(part)?;
-    let mut hash = Sha1::new();
     let mut size = 0;
-    let mut buf = Vec::new();
-    while read(&mut src, &mut buf)? {
-        size += buf.len() as u64;
-        ensure!(size <= item.size, "the source changed during the copy");
-        hash.update(&buf);
-        out.write_all(&buf)?;
-        // Without this we would measure the speed of the cache.
-        out.sync_data()?;
-        meter.tick(buf.len(), 1, false)?;
-    }
+    let hash = thread::scope(|scope| {
+        let (send, blocks) = mpsc::sync_channel::<io::Result<Vec<u8>>>(2);
+        let reader = scope.spawn(move || {
+            let mut hash = Sha1::new();
+            loop {
+                let mut buf = Vec::new();
+                let read = read(&mut src, &mut buf);
+                if matches!(read, Ok(false)) {
+                    break;
+                }
+                hash.update(&buf);
+                // The writer stopped, or has to know that reading failed.
+                if send.send(read.map(|_| buf)).is_err() {
+                    break;
+                }
+            }
+            hash.finalize()
+        });
+        for block in blocks {
+            let block = block?;
+            let start = size;
+            size += block.len() as u64;
+            ensure!(size <= item.size, "the source changed during the copy");
+            out.write_all(&block)?;
+            if item.size > BLOCK {
+                // Without this we would measure the speed of the cache.
+                flush(&out, start, block.len() as u64)?;
+            }
+            meter.tick(block.len(), 1, false)?;
+        }
+        Ok::<_, anyhow::Error>(reader.join().expect("hashing does not panic"))
+    })?;
     ensure!(size == item.size, "the source changed during the copy");
-    out.sync_all()?;
-    drop(out);
+    Ok((out, hash))
+}
 
-    let mut written = uncached(part)?;
-    let mut check = Sha1::new();
+/// Starts writing a block to the drive and waits for the one before it.
+///
+/// Unlike `sync_data`, it leaves the allocation table for the end and the drive is never idle.
+fn flush(file: &File, start: u64, len: u64) -> Result<()> {
+    let sync = |start: u64, len: u64, flags| {
+        // SAFETY: the descriptor is open and the call takes no pointers.
+        let result =
+            unsafe { libc::sync_file_range(file.as_raw_fd(), start as i64, len as i64, flags) };
+        nix::errno::Errno::result(result).map(drop)
+    };
+    sync(start, len, libc::SYNC_FILE_RANGE_WRITE)?;
+    if let Some(before) = start.checked_sub(BLOCK) {
+        let wait = libc::SYNC_FILE_RANGE_WAIT_BEFORE
+            | libc::SYNC_FILE_RANGE_WRITE
+            | libc::SYNC_FILE_RANGE_WAIT_AFTER;
+        sync(before, BLOCK, wait)?;
+    }
+    Ok(())
+}
+
+fn verify(part: &Path, expected: Hash, meter: &mut Meter) -> Result<()> {
+    let mut written = uncached(File::open(part)?)?;
+    let mut hash = Sha1::new();
+    let mut buf = Vec::new();
     while read(&mut written, &mut buf)? {
-        check.update(&buf);
+        hash.update(&buf);
         meter.tick(buf.len(), 1, true)?;
     }
-    if hash.finalize() != check.finalize() {
+    if hash.finalize() != expected {
         bail!("the written data does not match the source; the drive may be failing");
     }
     Ok(())
@@ -291,20 +386,21 @@ fn write(item: &Item, part: &Path, meter: &mut Meter) -> Result<()> {
 ///
 /// DONTNEED is a request: Linux drops pages already written, but does not guarantee it, and it does
 /// not reach the drive's internal cache.
-fn uncached(path: &Path) -> Result<File> {
-    let file = File::open(path)?;
-    file.sync_all()?;
+fn uncached(file: File) -> Result<File> {
     fadvise(&file, 0, 0, PosixFadviseAdvice::POSIX_FADV_DONTNEED)?;
     Ok(file)
 }
 
-fn read(file: &mut File, buf: &mut Vec<u8>) -> Result<bool> {
+fn read(file: &mut File, buf: &mut Vec<u8>) -> io::Result<bool> {
     buf.clear();
     Ok(file.take(BLOCK).read_to_end(buf)? > 0)
 }
 
 fn same(src: &Path, dest: &Path, meter: &mut Meter) -> Result<bool> {
-    let (mut src, mut dest) = (File::open(src)?, uncached(dest)?);
+    let (mut src, mut dest) = (File::open(src)?, File::open(dest)?);
+    // Another program may have just written it.
+    dest.sync_data()?;
+    dest = uncached(dest)?;
     let (mut a, mut b) = (Vec::new(), Vec::new());
     loop {
         let more = read(&mut dest, &mut b)?;

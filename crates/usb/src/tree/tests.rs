@@ -291,3 +291,26 @@ fn space_counts_whole_clusters() {
     dir.copy(&mut |_| true).unwrap();
     assert_eq!(check(0), [""; 0]);
 }
+
+#[test]
+fn many_small_files_are_copied_in_batches() {
+    let dir = Dir::new("many");
+    let count = BATCH_FILES * 2 + 3;
+    for i in 0..count {
+        dir.write(&format!("src/sub/{i}"), i.to_string().as_bytes());
+    }
+    // A failure halfway leaves the finished batches and no temporary files.
+    let mut left = BATCH_FILES * 3;
+    let error = dir.copy(&mut |_| {
+        left -= 1;
+        left > 0
+    });
+    assert!(error.unwrap_err().to_string().contains("could not copy"));
+    assert_eq!(dir.parts(), 0);
+    dir.copy(&mut |_| true).unwrap();
+    dir.assert_copied();
+    for i in 0..count {
+        let copied = fs::read_to_string(dir.path(&format!("usb/Content/game/sub/{i}")));
+        assert_eq!(copied.unwrap(), i.to_string());
+    }
+}

@@ -100,6 +100,7 @@ impl Aria2 {
                      follow-torrent=false\n\
                      follow-metalink=false\n\
                      file-allocation=none\n\
+                     disk-cache=64M\n\
                      auto-save-interval=5\n\
                      split=8\n\
                      max-connection-per-server=8\n\
@@ -293,17 +294,22 @@ impl Aria2 {
 
 impl Drop for Aria2 {
     fn drop(&mut self) {
-        if matches!(self.child.get_mut().try_wait(), Ok(None))
-            && self.call("aria2.shutdown", vec![]).is_ok()
+        let child = self.child.get_mut();
+        // Like Ctrl+C: it saves its progress and exits. Asked over RPC, it would first wait 3 s.
+        if matches!(child.try_wait(), Ok(None))
+            && Command::new("kill")
+                .arg(child.id().to_string())
+                .status()
+                .is_ok_and(|status| status.success())
         {
             let limit = Instant::now() + Duration::from_secs(10);
-            while Instant::now() < limit && matches!(self.child.get_mut().try_wait(), Ok(None)) {
-                sleep(Duration::from_millis(50));
+            while Instant::now() < limit && matches!(child.try_wait(), Ok(None)) {
+                sleep(Duration::from_millis(20));
             }
         }
         // If it already exited, kill does nothing: std remembers that the child was reaped.
-        let _ = self.child.get_mut().kill();
-        let _ = self.child.get_mut().wait();
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 

@@ -181,7 +181,7 @@ fn hash_mismatch() {
 fn stops_and_resumes() {
     let (tmp, body) = (Temp::new(), data(6_000_000));
     let hash = tmp.sha256(&body);
-    // aria2 keeps downloading for a few seconds after aria2.shutdown: it must not have time to finish.
+    // Slow, so that it is still downloading when it is stopped.
     let slow = Server::new(body.clone(), Duration::from_millis(250));
     let aria = Aria2::start(1).unwrap();
     let gid = aria
@@ -191,7 +191,8 @@ fn stops_and_resumes() {
     assert_ne!(aria.status(&gid).unwrap().state, State::Complete);
     let closing = Instant::now();
     drop(aria);
-    println!("shutdown: {:?}", closing.elapsed());
+    // Polaris waits for this every time it pauses.
+    assert!(closing.elapsed() < Duration::from_secs(2));
     assert!(tmp.0.join("a.iso.aria2").exists());
 
     let fast = Server::new(body.clone(), Duration::ZERO);

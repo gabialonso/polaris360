@@ -180,6 +180,34 @@ impl Engine {
         Ok(())
     }
 
+    /// Takes a download out of the list. Its folder is one the queue made for it.
+    pub fn remove(&self, dir: &Path, delete: bool) -> Result<()> {
+        let groups = self.queue.groups()?;
+        let busy = groups.iter().any(|g| g.dir == dir && g.state == "working")
+            || self.copying()
+            || self
+                .queue
+                .list()?
+                .iter()
+                .any(|f| f.dir == dir && f.state == "downloading");
+        if delete && busy {
+            self.say(
+                "Todavía se está usando. Pausá o esperá a que termine para borrarlo",
+                true,
+            );
+            return Ok(());
+        }
+        self.queue.remove(dir)?;
+        if delete && dir.exists() {
+            let (dir, live) = (dir.to_owned(), self.live.clone());
+            thread::spawn(move || match fs::remove_dir_all(&dir) {
+                Ok(()) => say(&live, "Archivos borrados de esta computadora", false),
+                Err(_) => say(&live, "No se pudieron borrar todos los archivos", true),
+            });
+        }
+        Ok(())
+    }
+
     pub fn copying(&self) -> bool {
         self.copy.as_ref().is_some_and(|copy| !copy.is_finished())
     }
@@ -455,16 +483,40 @@ fn make_cover(data_dir: &Path, title_id: u32, image: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The front of a full cover, small enough for a list.
-pub fn thumbnail(cover: &Path) -> Option<slint::Image> {
-    // Slint complains on the terminal about a missing file.
-    let cover = image::open(cover).ok()?;
-    let front = cover.crop_imm(FRONT, 0, FULL_COVER.0 - FRONT, FULL_COVER.1);
-    let front = front
-        .resize_exact(56, 78, image::imageops::FilterType::Triangle)
-        .to_rgba8();
-    let buffer = slint::SharedPixelBuffer::clone_from_slice(&front, front.width(), front.height());
-    Some(slint::Image::from_rgba8(buffer))
+/// The front of a full cover: small for the list, and as a case seen from the side.
+pub fn pictures(cover: &Path) -> Option<(slint::Image, slint::Image)> {
+    let front = image::open(cover)
+        .ok()?
+        .crop_imm(FRONT, 0, FULL_COVER.0 - FRONT, FULL_COVER.1);
+    let filter = image::imageops::FilterType::Triangle;
+    let thumb = front.resize_exact(68, 92, filter).to_rgba8();
+    let front = front.resize_exact(364, 580, filter).to_rgba8();
+    Some((picture(&thumb), picture(&case(&front))))
+}
+
+fn picture(image: &image::RgbaImage) -> slint::Image {
+    let buffer = slint::SharedPixelBuffer::clone_from_slice(image, image.width(), image.height());
+    slint::Image::from_rgba8(buffer)
+}
+
+/// The far edge of the front looks shorter, and the near one shows the thickness of the case.
+fn case(front: &image::RgbaImage) -> image::RgbaImage {
+    const EDGE: u32 = 12;
+    const DEPTH: f32 = 0.05;
+    let (width, height) = front.dimensions();
+    image::RgbaImage::from_fn(width + EDGE, height, |x, y| {
+        let scale = 1.0 - DEPTH * (1.0 - x.min(width) as f32 / width as f32);
+        let middle = height as f32 / 2.0;
+        let row = (y as f32 - middle) / scale + middle;
+        if row < 0.0 || row >= height as f32 {
+            image::Rgba([0; 4])
+        } else if x >= width {
+            let shade = 70 - 4 * (x - width) as u8;
+            image::Rgba([shade, shade + 6, shade, 255])
+        } else {
+            *front.get_pixel(x, row as u32)
+        }
+    })
 }
 
 #[cfg(test)]

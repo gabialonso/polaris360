@@ -53,7 +53,7 @@ pub struct Table {
     pub ticked: BTreeSet<usize>,
     pub page: Page,
     search: String,
-    views: [View; 5],
+    views: [View; 6],
 }
 
 impl Table {
@@ -222,7 +222,7 @@ impl Game {
         match page {
             Page::Queue => self.in_queue,
             Page::Library | Page::Covers | Page::Usb => self.in_library,
-            Page::Settings => false,
+            Page::Settings | Page::Guide => false,
         }
     }
 

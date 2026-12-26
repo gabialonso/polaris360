@@ -16,7 +16,7 @@ export component Icon inherits Image {
 }
 
 export component Panel inherits Rectangle {
-    border-radius: 12px;
+    border-radius: 10px;
     border-width: 1px;
     border-color: Theme.line;
     background: Theme.panel;
@@ -68,11 +68,15 @@ export component Button inherits Pressable {
     in property <image> icon;
     in property <bool> primary;
     in property <length> size: Theme.body;
+    // Shows only the icon.
+    in property <bool> bare;
     height: 40px;
     horizontal-stretch: 0;
     Rectangle {
         border-radius: root.radius;
         opacity: root.active ? 1 : 0.45;
+        border-width: 1px;
+        border-color: root.primary ? transparent : Theme.outline;
         background: root.primary ? (root.hovered ? Theme.accent-hover : Theme.accent) : root.hovered ? Theme.hover : Theme.raised;
         animate background { duration: Theme.focus; }
         HorizontalLayout {
@@ -84,7 +88,7 @@ export component Button inherits Pressable {
                 alignment: center;
                 Icon { source: root.icon; tint: root.primary ? Theme.on-accent : Theme.text; }
             }
-            Label {
+            if !root.bare: Label {
                 text: root.label;
                 font-size: root.size;
                 font-weight: root.primary ? 600 : 400;
@@ -106,12 +110,14 @@ export component NavItem inherits Pressable {
     accessible-item-selected: current;
     Rectangle {
         border-radius: root.radius;
-        background: root.current ? Theme.accent : root.hovered ? Theme.raised : transparent;
+        clip: true;
+        background: root.current ? Theme.current : root.hovered ? Theme.raised : transparent;
+        if root.current: Rectangle { x: 0; width: 3px; background: Theme.accent; }
     }
     Icon {
         x: root.compact ? (parent.width - self.width) / 2 : 12px;
         source: root.icon;
-        tint: root.current ? Theme.on-accent : Theme.text;
+        tint: root.current ? Theme.accent : Theme.text-2;
     }
     if !root.compact: HorizontalLayout {
         padding-left: 44px;
@@ -119,15 +125,14 @@ export component NavItem inherits Pressable {
         Label {
             text: root.label;
             font-size: Theme.name;
-            font-weight: root.current ? 600 : 400;
-            color: root.current ? Theme.on-accent : Theme.text;
+            color: root.current ? Theme.text : Theme.text-2;
             horizontal-stretch: 1;
             accessible-role: none;
         }
         Label {
             text: root.count;
             font-size: Theme.small;
-            color: root.current ? Theme.on-accent : Theme.text-2;
+            color: Theme.text-3;
         }
     }
 }
@@ -143,11 +148,13 @@ export component Chip inherits Pressable {
     accessible-checked: current;
     Rectangle {
         border-radius: root.radius;
+        border-width: 1px;
+        border-color: root.current ? Theme.accent : root.problem ? Theme.error-line : Theme.line;
         background: root.current ? Theme.accent : root.hovered ? Theme.raised : transparent;
     }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: 14px;
+        padding-right: 14px;
         Label {
             text: root.label;
             font-size: 16px;
@@ -161,7 +168,7 @@ export component Chip inherits Pressable {
 export component Bar {
     in property <float> value;
     in property <string> label: "Progreso";
-    height: 8px;
+    height: 6px;
     accessible-role: progress-indicator;
     accessible-label: "Progreso";
     accessible-value: round(value * 100);
@@ -212,8 +219,8 @@ export component Tick inherits Rectangle {
     height: 20px;
     border-radius: 4px;
     border-width: on ? 0px : 1.5px;
-    border-color: Theme.outline;
-    background: on ? Theme.accent : transparent;
+    border-color: Theme.box;
+    background: on ? Theme.accent : Theme.field;
     if root.on: Icon { width: 16px; height: 16px; source: Icons.check; tint: Theme.on-accent; }
 }
 
@@ -232,7 +239,7 @@ export component Field inherits Rectangle {
     border-radius: 8px;
     border-width: input.has-focus ? 2px : 1px;
     border-color: input.has-focus ? Theme.accent : Theme.outline;
-    background: Theme.window;
+    background: Theme.field;
     TouchArea {
         mouse-cursor: MouseCursor.text;
         clicked => { input.focus(); }

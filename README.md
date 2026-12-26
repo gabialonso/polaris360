@@ -1,4 +1,4 @@
-<img src="docs/brand/icon-256.png" width="96" alt="">
+<img src="docs/brand/icon.svg" width="96" alt="">
 
 # Polaris360
 
@@ -16,20 +16,29 @@ Polaris360 prepares your own Xbox 360 games for a modded console running the Aur
 | ISO → GOD or folder | Runs after detection; GOD output matches `iso2god` on test images |
 | Aurora covers (`.asset`) | Same structure as real files; not yet seen on a console |
 | Verified USB copy (FAT32) | Works from the window; not yet tested on a real drive |
-| Graphical interface | Covers the whole process, in Spanish; the design is still changing |
+| Graphical interface | Covers the whole process, in Spanish, with a built-in guide |
 
 Polaris360 does not search for games, host them, or bypass captchas, waiting times or paid accounts. Use it with games you own.
 
-## Design
+## Screenshots
 
-Concept images: the interface does not look like this yet. The games shown are made up. Measures and colours are in [docs/design.md](docs/design.md).
+The games shown are made up. Measures and colours are in [docs/design.md](docs/design.md).
 
-![Queue](docs/mockups/desktop-en/01-queue.jpg)
+![Downloads](docs/screenshots/queue.jpg)
 
 | | |
 |---|---|
-| ![Library](docs/mockups/desktop-en/02-library.jpg) | ![Cover editor](docs/mockups/desktop-en/03-cover-editor.jpg) |
-| ![Copy to USB](docs/mockups/desktop-en/04-usb-copy.jpg) | ![Settings](docs/mockups/desktop-en/05-settings.jpg) |
+| ![Copy to USB](docs/screenshots/usb.jpg) | ![Guide](docs/screenshots/guide.jpg) |
+
+## Install on Fedora
+
+Download the `.rpm` from [Releases](https://github.com/gabialonso/polaris360/releases) and open it, or run:
+
+```sh
+sudo dnf install ./polaris360-*.rpm
+```
+
+It brings everything it needs and appears in the application menu. The **Guía** page (F1) explains the whole process.
 
 ## Build
 
@@ -37,7 +46,7 @@ You need Rust 1.99 or later, `aria2c`, 7-Zip (`7zz` or `7z`) and `unar`.
 
 ```sh
 # Fedora
-sudo dnf install rust cargo aria2 7zip unar
+sudo dnf install rustup gcc aria2 7zip unar && rustup-init
 
 cargo build --release
 ./target/release/polaris360       # opens the window

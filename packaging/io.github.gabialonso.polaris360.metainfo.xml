@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.gabialonso.polaris360</id>
+  <name>Polaris360</name>
+  <summary>Prepare your Xbox 360 games for Aurora</summary>
+  <summary xml:lang="es">Prepará tus juegos de Xbox 360 para Aurora</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.gabialonso"><name>gabialonso</name></developer>
+  <description>
+    <p>Paste the links of your own games: Polaris360 downloads and extracts them, identifies each game, converts ISO images and copies everything to a FAT32 USB drive, checking every file. It never deletes or replaces anything on the drive.</p>
+    <p xml:lang="es">Pegá los enlaces de tus juegos: Polaris360 los descarga y extrae, identifica cada juego, convierte las imágenes ISO y copia todo a un USB en FAT32, verificando cada archivo. Nunca borra ni reemplaza nada del USB.</p>
+  </description>
+  <launchable type="desktop-id">polaris360.desktop</launchable>
+  <url type="homepage">https://github.com/gabialonso/polaris360</url>
+  <url type="bugtracker">https://github.com/gabialonso/polaris360/issues</url>
+  <screenshots>
+    <screenshot type="default"><image>https://raw.githubusercontent.com/gabialonso/polaris360/main/docs/screenshots/queue.jpg</image></screenshot>
+    <screenshot><image>https://raw.githubusercontent.com/gabialonso/polaris360/main/docs/screenshots/usb.jpg</image></screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.3.0" date="2026-12-26"/>
+  </releases>
+</component>
