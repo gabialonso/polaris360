@@ -1,0 +1,12 @@
+[package]
+name = "forja-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+forja-download = { path = "../download" }
+forja-resolvers = { path = "../resolvers" }
+rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }

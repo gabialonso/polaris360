@@ -1,0 +1,107 @@
+use anyhow::{Context, Result, ensure};
+use percent_encoding::percent_decode_str;
+use ureq::http::{HeaderMap, header};
+use ureq::{Agent, ResponseExt};
+use url::Url;
+
+use crate::{RemoteFile, safe_name};
+
+/// Direct link to a file. Plain http and local hosts are allowed: it may be a NAS.
+///
+/// `url` is the original link, not the redirect target, which may expire.
+pub(crate) fn file(agent: &Agent, link: &Url) -> Result<RemoteFile> {
+    // Uncompressed, so that Content-Length is the size of the file.
+    let mut response = agent
+        .head(link.as_str())
+        .header(header::ACCEPT_ENCODING, "identity")
+        .call()
+        .context("could not connect to the server")?;
+    if !response.status().is_success() {
+        // Some servers do not accept HEAD: from GET, only the headers are read.
+        response = agent
+            .get(link.as_str())
+            .header(header::ACCEPT_ENCODING, "identity")
+            .call()
+            .context("could not connect to the server")?;
+    }
+    ensure!(
+        response.status().is_success(),
+        "the server responded {}",
+        response.status()
+    );
+    let headers = response.headers();
+    let mime = text(headers, header::CONTENT_TYPE).to_ascii_lowercase();
+    ensure!(
+        !mime.starts_with("text/html") && !mime.starts_with("application/xhtml"),
+        "the link is a web page, not a file"
+    );
+    let name = match disposition_name(&text(headers, header::CONTENT_DISPOSITION)) {
+        Some(name) => name,
+        None => {
+            let path = response.get_uri().path();
+            percent_decode_str(path.rsplit('/').next().unwrap_or_default())
+                .decode_utf8_lossy()
+                .into_owned()
+        }
+    };
+    let etag = text(headers, header::ETAG);
+    let modified = text(headers, header::LAST_MODIFIED);
+    // A weak ETag may differ between servers that hold the same file.
+    let version = if etag.starts_with('"') || modified.is_empty() {
+        etag
+    } else {
+        modified
+    };
+    Ok(RemoteFile {
+        name: safe_name(&name)?,
+        // Some servers answer a HEAD with 0 instead of working out the size.
+        size: text(headers, header::CONTENT_LENGTH)
+            .parse()
+            .ok()
+            .filter(|size| *size > 0),
+        url: link.to_string(),
+        version: Some(version).filter(|version| !version.is_empty()),
+        ..Default::default()
+    })
+}
+
+fn text(headers: &HeaderMap, name: header::HeaderName) -> String {
+    headers
+        .get(name)
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
+        .unwrap_or_default()
+}
+
+/// Name from Content-Disposition; `filename*` (UTF-8) takes precedence over `filename`.
+fn disposition_name(header: &str) -> Option<String> {
+    // to_ascii_lowercase does not move the indices.
+    let lower = header.to_ascii_lowercase();
+    let value = |key: &str| Some(&header[lower.find(key)? + key.len()..]);
+    let extended = value("filename*=").and_then(|v| {
+        let (charset, rest) = v.split(';').next()?.trim().split_once('\'')?;
+        let (_language, name) = rest.split_once('\'')?;
+        if !charset.eq_ignore_ascii_case("utf-8") {
+            return None;
+        }
+        Some(percent_decode_str(name).decode_utf8().ok()?.into_owned())
+    });
+    extended.or_else(|| {
+        let v = value("filename=")?.trim_start();
+        let Some(quoted) = v.strip_prefix('"') else {
+            return Some(v.split(';').next()?.trim().to_owned());
+        };
+        let mut name = String::new();
+        let mut chars = quoted.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => name.extend(chars.next()),
+                c => name.push(c),
+            }
+        }
+        Some(name)
+    })
+}
+
+#[cfg(test)]
+mod tests;

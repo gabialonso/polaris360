@@ -1,0 +1,61 @@
+# Forja360
+
+Forja360 prepares your own Xbox 360 games for a modded console running the Aurora dashboard. The goal: paste links, and it downloads and extracts them, identifies each game, converts ISO images to Games on Demand (GOD), builds the Aurora cover and copies everything to a USB drive.
+
+**Early development.** There is only a command line for now, and nothing it produces has been confirmed on a real console yet. Linux comes first; Windows and macOS are planned.
+
+## Status
+
+| Part | State |
+|---|---|
+| Downloads: MediaFire, Pixeldrain, Internet Archive, direct links | Works and resumes after an interruption; tested mostly against a local server |
+| Extraction: ZIP, 7z, RAR, multi-part, passwords | Library only, not connected to the queue yet; not tested with RAR files made by WinRAR |
+| Detection: ISO, XEX folder, GOD, DLC and updates | Library only, not connected to the queue yet; not tested with a complete ISO |
+| ISO → GOD | Output matches `iso2god` on test images |
+| Aurora covers (`.asset`) | Same structure as real files; not yet seen on a console |
+| Verified USB copy (FAT32) | Library only; not yet tested on a real drive |
+| Graphical interface | Being designed |
+
+Forja360 does not search for games, host them, or bypass captchas, waiting times or paid accounts. Use it with games you own.
+
+## Design
+
+Concept images for the interface. The games shown are made up.
+
+| | |
+|---|---|
+| ![Home](docs/mockups/nxe-en/01-home-light.jpg) | ![Queue](docs/mockups/nxe-en/03-queue-forge.jpg) |
+| ![Library](docs/mockups/nxe-en/04-library-boxes.jpg) | ![Cover editor](docs/mockups/nxe-en/05-cover-editor.jpg) |
+
+## Build
+
+You need Rust 1.99 or later, `aria2c`, 7-Zip (`7zz` or `7z`) and `unar`.
+
+```sh
+# Fedora
+sudo dnf install rust cargo aria2 7zip unar
+
+cargo build --release
+./target/release/forja doctor   # checks the external tools
+./target/release/forja          # lists the commands
+./target/release/forja add <links>   # Ctrl+C stops, `forja resume` continues
+```
+
+## Safety
+
+- Existing files are never overwritten.
+- Archives are checked for paths and links that escape the destination folder.
+- USB copies are read back and compared, and the system disk is never listed as a destination.
+
+## Credits
+
+- [AuroraAssetEditor](https://github.com/XboxUnity/AuroraAssetEditor) (Unlicense): the `.asset` format and texture encoding.
+- [iso2god-rs](https://github.com/iliazeus/iso2god-rs) (MIT, Ilia Pozdnyakov): GOD conversion. License in `crates/xbox/LICENSE-iso2god`.
+- [Selawik](https://github.com/microsoft/Selawik) (SIL OFL 1.1): interface font, in `assets/fonts/selawik`.
+- [Free60](https://free60.org): STFS documentation.
+
+## License
+
+[GPL-3.0-only](LICENSE).
+
+Not affiliated with or endorsed by Microsoft. Xbox and Xbox 360 are trademarks of Microsoft.

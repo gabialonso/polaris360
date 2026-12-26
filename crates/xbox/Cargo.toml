@@ -1,0 +1,13 @@
+[package]
+name = "forja-xbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+iso2god.workspace = true
+
+[dev-dependencies]
+sha1 = "0.10"

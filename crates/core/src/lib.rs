@@ -1,0 +1,727 @@
+use std::{
+    collections::{BTreeMap, HashSet},
+    env, fs, mem,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
+
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use forja_download::{Aria2, State, Status};
+use forja_resolvers::RemoteFile;
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+
+const MAX_DOWNLOADS: usize = 2;
+const TICK: Duration = Duration::from_millis(500);
+/// Failed status requests in a row before giving up on a live aria2.
+const MAX_SILENCE: u32 = 5;
+/// Waits, in ticks, between attempts while there is no connection: 5 s to 1 min.
+const PAUSES: [u32; 5] = [10, 30, 60, 120, 120];
+const SCHEMA_VERSION: i64 = 1;
+const COLUMNS: &str = "id, link, name, size, sha256, sha1, version, dir, state, message";
+/// The fragment holds a link pasted by hand: it does not tell files apart.
+const LINK_KEY: &str = "substr(link, 1, instr(link || '#', '#') - 1)";
+
+/// A file in the queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct File {
+    id: i64,
+    pub link: String,
+    pub name: String,
+    pub size: Option<u64>,
+    pub sha256: Option<String>,
+    pub sha1: Option<String>,
+    /// ETag or Last-Modified of the version being downloaded.
+    pub version: Option<String>,
+    pub dir: PathBuf,
+    /// pending, downloading, done or error.
+    pub state: String,
+    pub message: Option<String>,
+}
+
+impl File {
+    fn from_row(row: &Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            link: row.get(1)?,
+            name: row.get(2)?,
+            size: row.get(3)?,
+            sha256: row.get(4)?,
+            sha1: row.get(5)?,
+            version: row.get(6)?,
+            dir: row.get::<_, String>(7)?.into(),
+            state: row.get(8)?,
+            message: row.get(9)?,
+        })
+    }
+
+    pub fn path(&self) -> PathBuf {
+        self.dir.join(&self.name)
+    }
+
+    /// The file and its `.aria2`, if they exist.
+    fn on_disk(&self) -> Vec<PathBuf> {
+        [self.path(), self.dir.join(format!("{}.aria2", self.name))]
+            .into_iter()
+            .filter(|path| path.exists())
+            .collect()
+    }
+
+    /// There is a file without its `.aria2`: aria2 neither resumes nor overwrites it.
+    fn without_control(&self) -> bool {
+        self.on_disk() == [self.path()]
+    }
+
+    fn hash(&self) -> Option<&str> {
+        self.sha256.as_deref().or(self.sha1.as_deref())
+    }
+
+    /// Bytes it will still take up on disk.
+    fn missing(&self) -> u64 {
+        let on_disk = fs::metadata(self.path()).map_or(0, |meta| meta.blocks() * 512);
+        self.size.unwrap_or(0).saturating_sub(on_disk)
+    }
+
+    /// The link's host; the whole link if it has none.
+    fn host(&self) -> &str {
+        self.link.split('/').nth(2).unwrap_or(&self.link)
+    }
+
+    /// Takes the details the server gives now. With a partial file on disk they must match the
+    /// ones it was started with: resuming would mix two versions.
+    // A server that gives neither a hash nor a version can still change the file unnoticed.
+    fn update(&mut self, remote: RemoteFile) -> Result<()> {
+        if self.on_disk().is_empty() {
+            self.size = remote.size;
+            self.sha256 = remote.sha256;
+            self.sha1 = remote.sha1;
+            self.version = remote.version;
+            return Ok(());
+        }
+        fn same<T: PartialEq>(old: &mut Option<T>, new: Option<T>) -> bool {
+            let same = old.is_none() || new.is_none() || *old == new;
+            *old = old.take().or(new);
+            same
+        }
+        ensure!(
+            same(&mut self.size, remote.size)
+                & same(&mut self.sha256, remote.sha256)
+                & same(&mut self.sha1, remote.sha1)
+                & same(&mut self.version, remote.version),
+            "the file changed on the server since the download started"
+        );
+        Ok(())
+    }
+}
+
+pub struct Active {
+    pub file: File,
+    pub status: Status,
+    gid: String,
+    retried: bool,
+}
+
+pub enum Event<'a> {
+    Started(&'a File),
+    Progress(&'a [Active]),
+    Done(&'a File),
+    Failed(&'a File, &'a str),
+    /// No connection: the reason and how long until the next attempt.
+    Offline(&'a str, Duration),
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Added {
+    pub new: usize,
+    /// Failed, or deleted from disk: they are downloaded again.
+    pub requeued: usize,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub done: usize,
+    pub failed: usize,
+    pub interrupted: bool,
+    /// Stopped for lack of connection: the rest is still pending.
+    pub offline: bool,
+}
+
+/// Marks an error as a connection problem.
+#[derive(Debug)]
+struct Offline;
+
+impl std::fmt::Display for Offline {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("no connection")
+    }
+}
+
+/// What the loop needs from the network; tests replace it.
+trait Backend {
+    fn direct(&self, link: &str) -> Result<RemoteFile>;
+    fn add(&self, url: &str, dir: &Path, name: &str, hash: Option<&str>) -> Result<String>;
+    fn status(&self, gid: &str) -> Result<Status>;
+    fn remove(&self, gid: &str) -> Result<()>;
+    fn alive(&self) -> bool;
+}
+
+impl Backend for Aria2 {
+    fn direct(&self, link: &str) -> Result<RemoteFile> {
+        forja_resolvers::direct(link).map_err(|err| {
+            if forja_resolvers::is_offline(&err) {
+                err.context(Offline)
+            } else {
+                err
+            }
+        })
+    }
+    fn add(&self, url: &str, dir: &Path, name: &str, hash: Option<&str>) -> Result<String> {
+        self.add(url, dir, name, hash)
+    }
+    fn status(&self, gid: &str) -> Result<Status> {
+        self.status(gid)
+    }
+    fn remove(&self, gid: &str) -> Result<()> {
+        self.remove(gid)
+    }
+    fn alive(&self) -> bool {
+        self.alive()
+    }
+}
+
+/// `$XDG_DATA_HOME/forja360`, by default `~/.local/share/forja360`.
+pub fn data_dir() -> Result<PathBuf> {
+    let base = match env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
+        Some(dir) if dir.is_absolute() => dir,
+        _ => env::home_dir()
+            .context("could not find the home folder")?
+            .join(".local/share"),
+    };
+    Ok(base.join("forja360"))
+}
+
+/// A name from the network, usable as a single path component.
+fn safe_name(name: &str) -> String {
+    let name = name.replace(|c: char| matches!(c, '/' | '\\') || c.is_control(), "_");
+    match name.trim() {
+        "" | "." | ".." => "_".into(),
+        _ => name,
+    }
+}
+
+/// The name shared by the parts of a split archive; the whole name if it is not a part.
+fn group_name(name: &str) -> &str {
+    let lower = name.to_ascii_lowercase();
+    let base = if let Some(stem) = lower.strip_suffix(".rar") {
+        match stem.rsplit_once(".part") {
+            Some((base, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => base,
+            _ => stem,
+        }
+    } else {
+        match lower.rsplit_once('.') {
+            Some((base, "zip")) => base,
+            // .s00 comes after .r99; .z01 goes with its .zip.
+            Some((base, ext))
+                if matches!(
+                    ext.as_bytes(),
+                    [b'0'..=b'9' | b'r' | b's' | b'z', b'0'..=b'9', b'0'..=b'9']
+                ) =>
+            {
+                base
+            }
+            _ => &lower,
+        }
+    };
+    // ASCII lowercasing does not change the length in bytes.
+    if base.is_empty() {
+        name
+    } else {
+        &name[..base.len()]
+    }
+}
+
+fn free_space(dir: &Path) -> Option<u64> {
+    let out = Command::new("df")
+        .args(["--output=avail", "-B1", "--"])
+        .arg(dir)
+        .output()
+        .ok()?;
+    str::from_utf8(&out.stdout)
+        .ok()?
+        .lines()
+        .nth(1)?
+        .trim()
+        .parse()
+        .ok()
+}
+
+pub struct Queue {
+    db: Connection,
+    data_dir: PathBuf,
+}
+
+impl Queue {
+    pub fn open(data_dir: &Path) -> Result<Self> {
+        fs::create_dir_all(data_dir)
+            .and_then(|()| {
+                // The queue holds links, which may carry passwords.
+                fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700))
+            })
+            .with_context(|| format!("could not create {}", data_dir.display()))?;
+        let path = data_dir.join("queue.db");
+        let mut db = Connection::open(&path)
+            .with_context(|| format!("could not open {}", path.display()))?;
+        create_tables(&mut db).context("could not prepare the queue")?;
+        Ok(Self {
+            db,
+            data_dir: data_dir.to_owned(),
+        })
+    }
+
+    /// Adds the files of a link.
+    pub fn add(&mut self, files: &[RemoteFile], dir: Option<&Path>) -> Result<Added> {
+        let dir = match dir {
+            Some(dir) => std::path::absolute(dir)?,
+            None => self.data_dir.join("downloads"),
+        };
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut added = Added::default();
+        // By lowercase name: the parts of an archive may differ in case.
+        let mut groups = BTreeMap::<String, BTreeMap<String, &RemoteFile>>::new();
+        for file in files {
+            let known = tx
+                .query_row(
+                    &format!("SELECT {COLUMNS} FROM files WHERE {LINK_KEY} = ?1"),
+                    [file.url.split('#').next()],
+                    File::from_row,
+                )
+                .optional()?;
+            if let Some(known) = known {
+                if file.url.contains('#') {
+                    tx.execute(
+                        "UPDATE files SET link = ?2 WHERE id = ?1",
+                        params![known.id, file.url],
+                    )?;
+                }
+                if known.state == "error" || known.state == "done" && !known.path().try_exists()? {
+                    tx.execute(
+                        "UPDATE files SET state = 'pending', message = NULL WHERE id = ?1",
+                        [known.id],
+                    )?;
+                    added.requeued += 1;
+                }
+                continue;
+            }
+            let name = safe_name(&file.name);
+            let group = safe_name(group_name(&name)).to_lowercase();
+            if let Some(other) = groups.entry(group).or_default().insert(name, file) {
+                ensure!(
+                    other.url == file.url,
+                    "two files in the link have the same name: {}",
+                    file.name
+                );
+            }
+        }
+
+        for files in groups.into_values() {
+            let dir = free_dir(&tx, &dir, &files)?;
+            for (name, file) in files {
+                added.new += tx.execute(
+                    "INSERT INTO files (link, name, size, sha256, sha1, version, dir)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        file.url,
+                        name,
+                        file.size,
+                        file.sha256,
+                        file.sha1,
+                        file.version,
+                        dir
+                    ],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    pub fn list(&self) -> Result<Vec<File>> {
+        self.select("")
+    }
+
+    fn select(&self, filter: &str) -> Result<Vec<File>> {
+        let files = self
+            .db
+            .prepare(&format!("SELECT {COLUMNS} FROM files {filter} ORDER BY id"))?
+            .query_map([], File::from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(files)
+    }
+
+    /// Puts the ones that failed back in the queue.
+    pub fn retry_failed(&self) -> Result<usize> {
+        Ok(self.db.execute(
+            "UPDATE files SET state = 'pending', message = NULL WHERE state = 'error'",
+            [],
+        )?)
+    }
+
+    /// Downloads what is pending until it is finished or `stop` becomes true.
+    pub fn download(&self, stop: &AtomicBool, on_event: impl FnMut(Event)) -> Result<Summary> {
+        // Two processes downloading the same file would break it. Released when closed.
+        let lock = fs::File::create(self.data_dir.join("queue.lock"))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => {
+                bail!("another Forja is already running; what is pending stays in the queue")
+            }
+            Err(fs::TryLockError::Error(err)) => return Err(err.into()),
+        }
+        self.recover()?;
+        if self.next(&HashSet::new())?.is_none() {
+            return Ok(Summary::default());
+        }
+        let aria2 = Aria2::start(MAX_DOWNLOADS as u32)?;
+        let result = self.run(&aria2, TICK, stop, on_event);
+        // Close aria2 first, so that what is left on disk is final.
+        drop(aria2);
+        let finished = self.recover()?;
+        let mut summary = result?;
+        summary.done += finished;
+        Ok(summary)
+    }
+
+    fn run(
+        &self,
+        backend: &impl Backend,
+        tick: Duration,
+        stop: &AtomicBool,
+        mut on_event: impl FnMut(Event),
+    ) -> Result<Summary> {
+        let mut summary = Summary::default();
+        let result = self.run_loop(backend, tick, stop, &mut on_event, &mut summary);
+        summary.interrupted = stop.load(Ordering::Relaxed);
+        // When stopping, aria2 may exit first and no longer respond.
+        if !summary.interrupted {
+            result.map_err(|err| anyhow!("{err:#}. To resume: forja resume"))?;
+        }
+        Ok(summary)
+    }
+
+    fn run_loop(
+        &self,
+        backend: &impl Backend,
+        tick: Duration,
+        stop: &AtomicBool,
+        on_event: &mut impl FnMut(Event),
+        summary: &mut Summary,
+    ) -> Result<()> {
+        let mut active = Vec::<Active>::new();
+        let mut silence = 0;
+        // Hosts that did not answer: their files wait until the others are finished.
+        let mut unreachable = HashSet::new();
+        let mut reason = String::new();
+        let mut pauses = PAUSES.iter();
+        loop {
+            let mut silent = false;
+            for mut item in mem::take(&mut active) {
+                item.status = match backend.status(&item.gid) {
+                    Ok(status) => status,
+                    Err(_) if silence < MAX_SILENCE && backend.alive() => {
+                        silent = true;
+                        active.push(item);
+                        continue;
+                    }
+                    Err(err) => return Err(err),
+                };
+                let mut retry = !item.retried;
+                let error = match &item.status.state {
+                    State::Waiting | State::Active => match item.file.size {
+                        // The server is sending something else.
+                        Some(size) if item.status.total > 0 && item.status.total != size => {
+                            backend.remove(&item.gid)?;
+                            retry = false;
+                            format!(
+                                "expected {size} bytes, the server has {}",
+                                item.status.total
+                            )
+                        }
+                        _ => {
+                            active.push(item);
+                            continue;
+                        }
+                    },
+                    State::Complete => match check_size(&item.file) {
+                        Ok(()) => {
+                            self.set_state(&item.file, "done", None)?;
+                            summary.done += 1;
+                            pauses = PAUSES.iter();
+                            on_event(Event::Done(&item.file));
+                            continue;
+                        }
+                        Err(err) => format!("{err:#}"),
+                    },
+                    State::Offline(message) => {
+                        self.set_state(&item.file, "pending", Some(message))?;
+                        reason.clone_from(message);
+                        unreachable.insert(item.file.host().to_owned());
+                        continue;
+                    }
+                    State::Error(message) => message.clone(),
+                };
+                // The link may have expired: on any failure it is resolved again, only once.
+                let error = if !retry || item.file.without_control() {
+                    error
+                } else {
+                    match self.start(backend, &mut item.file, &active) {
+                        Ok(gid) => {
+                            item.gid = gid;
+                            item.retried = true;
+                            active.push(item);
+                            continue;
+                        }
+                        Err(err) => format!("{error}; on retry: {err:#}"),
+                    }
+                };
+                // Ctrl+C also interrupts helper processes: that is not the file's fault.
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                self.fail(&item.file, &error, on_event, summary)?;
+            }
+            silence = if silent { silence + 1 } else { 0 };
+
+            while !silent && active.len() < MAX_DOWNLOADS && !stop.load(Ordering::Relaxed) {
+                let Some(mut file) = self.next(&unreachable)? else {
+                    break;
+                };
+                self.set_state(&file, "downloading", None)?;
+                on_event(Event::Started(&file));
+                match self.start(backend, &mut file, &active) {
+                    Ok(gid) => active.push(Active {
+                        file,
+                        gid,
+                        retried: false,
+                        status: Status {
+                            state: State::Waiting,
+                            done: 0,
+                            total: 0,
+                            speed: 0,
+                        },
+                    }),
+                    Err(_) if stop.load(Ordering::Relaxed) => return Ok(()),
+                    Err(err) if err.is::<Offline>() => {
+                        reason = format!("{err:#}");
+                        self.set_state(&file, "pending", Some(&reason))?;
+                        unreachable.insert(file.host().to_owned());
+                    }
+                    Err(err) if !backend.alive() => return Err(err),
+                    Err(err) => self.fail(&file, &format!("{err:#}"), on_event, summary)?,
+                }
+            }
+            if stop.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            if !active.is_empty() {
+                on_event(Event::Progress(&active));
+                thread::sleep(tick);
+                continue;
+            }
+            if unreachable.is_empty() {
+                return Ok(());
+            }
+            let Some(&ticks) = pauses.next() else {
+                summary.offline = true;
+                return Ok(());
+            };
+            on_event(Event::Offline(&reason, tick * ticks));
+            for _ in 0..ticks {
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                thread::sleep(tick);
+            }
+            unreachable.clear();
+        }
+    }
+
+    fn fail(
+        &self,
+        file: &File,
+        message: &str,
+        on_event: &mut impl FnMut(Event),
+        summary: &mut Summary,
+    ) -> Result<()> {
+        let files: Vec<_> = file
+            .on_disk()
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        let message = if files.is_empty() {
+            message.to_owned()
+        } else {
+            format!(
+                "{message}. To start over, delete {} and run `forja retry`",
+                files.join(" and ")
+            )
+        };
+        self.set_state(file, "error", Some(&message))?;
+        summary.failed += 1;
+        on_event(Event::Failed(file, &message));
+        Ok(())
+    }
+
+    /// The first pending file whose host is not in `skip`.
+    fn next(&self, skip: &HashSet<String>) -> Result<Option<File>> {
+        let files = self.select("WHERE state = 'pending'")?;
+        Ok(files.into_iter().find(|file| !skip.contains(file.host())))
+    }
+
+    fn set_state(&self, file: &File, state: &str, message: Option<&str>) -> Result<()> {
+        self.db.execute(
+            "UPDATE files SET state = ?2, message = ?3 WHERE id = ?1",
+            params![file.id, state, message],
+        )?;
+        Ok(())
+    }
+
+    /// Puts what was left half done back in the queue, unless it was already complete.
+    /// Returns how many were complete.
+    fn recover(&self) -> Result<usize> {
+        let mut done = 0;
+        for file in self.select("WHERE state = 'downloading'")? {
+            // Without a hash, aria2 rejects a finished file. With one, it is verified on resume.
+            // `missing` rules out files with the final length but with gaps.
+            let finished = file.hash().is_none()
+                && file.size.is_some()
+                && file.without_control()
+                && file.missing() == 0
+                && check_size(&file).is_ok();
+            self.set_state(&file, if finished { "done" } else { "pending" }, None)?;
+            done += usize::from(finished);
+        }
+        Ok(done)
+    }
+
+    fn start(&self, backend: &impl Backend, file: &mut File, active: &[Active]) -> Result<String> {
+        fs::create_dir_all(&file.dir)
+            .with_context(|| format!("could not create {}", file.dir.display()))?;
+        let remote = backend.direct(&file.link)?;
+        let url = remote.url.clone();
+        file.update(remote)?;
+        self.db.execute(
+            "UPDATE files SET size = ?2, sha256 = ?3, sha1 = ?4, version = ?5 WHERE id = ?1",
+            params![file.id, file.size, file.sha256, file.sha1, file.version],
+        )?;
+        if let Some(free) = free_space(&file.dir) {
+            let reserved: u64 = active.iter().map(|other| other.file.missing()).sum();
+            let missing = file.missing();
+            ensure!(
+                missing.saturating_add(reserved) <= free,
+                "not enough space: {missing} bytes left to download and {} free",
+                free.saturating_sub(reserved)
+            );
+        }
+        backend.add(&url, &file.dir, &file.name, file.hash())
+    }
+}
+
+fn create_tables(db: &mut Connection) -> Result<()> {
+    let version =
+        |db: &Connection| db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0));
+    if version(db)? == SCHEMA_VERSION {
+        return Ok(());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Another process may have created them in the meantime.
+    match version(&tx)? {
+        SCHEMA_VERSION => return Ok(()),
+        0 => {}
+        _ => bail!("the queue belongs to a different version of Forja"),
+    }
+    tx.execute_batch(&format!(
+        "CREATE TABLE files (
+            id INTEGER PRIMARY KEY,
+            link TEXT NOT NULL,
+            name TEXT NOT NULL,
+            size INTEGER,
+            sha256 TEXT,
+            sha1 TEXT,
+            version TEXT,
+            dir TEXT NOT NULL,
+            state TEXT NOT NULL DEFAULT 'pending'
+                CHECK (state IN ('pending', 'downloading', 'done', 'error')),
+            message TEXT,
+            UNIQUE (dir, name)
+        ) STRICT;
+        CREATE UNIQUE INDEX files_link ON files ({LINK_KEY});
+        PRAGMA user_version = {SCHEMA_VERSION};"
+    ))?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Subfolder for a group: it joins the parts already in the queue, without touching files of the
+/// same name or folders that Forja did not create.
+fn free_dir(
+    db: &Connection,
+    parent: &Path,
+    files: &BTreeMap<String, &RemoteFile>,
+) -> Result<String> {
+    let queued: Vec<(String, String)> = db
+        .prepare("SELECT dir, name FROM files")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let group = files.keys().next().context("empty group")?;
+    let group = safe_name(group_name(group));
+    for n in 1.. {
+        let path = parent.join(match n {
+            1 => group.clone(),
+            n => format!("{group} ({n})"),
+        });
+        let dir = path.to_str().context("the download folder must be UTF-8")?;
+        let used: Vec<_> = queued
+            .iter()
+            .filter(|(used, _)| {
+                // Only the folder's own name ignores case.
+                let used = Path::new(used);
+                let lower = |path: &Path| path.file_name().map(|name| name.to_ascii_lowercase());
+                used.parent() == path.parent() && lower(used) == lower(&path)
+            })
+            .collect();
+        let Some((existing, _)) = used.first() else {
+            if path.try_exists()? {
+                continue;
+            }
+            return Ok(dir.to_owned());
+        };
+        let taken = used.iter().any(|(_, name)| {
+            files
+                .keys()
+                .any(|new| new.to_lowercase() == name.to_lowercase())
+        });
+        if !taken {
+            return Ok(existing.clone());
+        }
+    }
+    unreachable!()
+}
+
+/// An expired link may answer with a web page instead of the file.
+fn check_size(file: &File) -> Result<()> {
+    let real = fs::metadata(file.path())
+        .context("aria2 finished but the file is missing")?
+        .len();
+    if let Some(size) = file.size {
+        ensure!(real == size, "expected {size} bytes and got {real}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

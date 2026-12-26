@@ -1,0 +1,4 @@
+{"_note":"SYNTHETIC: built from the public API 1.5 documentation, not a real response",
+"response":{"action":"folder/get_content","folder_content":{"chunk_size":"100","content_type":"files","chunk_number":"2","more_chunks":"no",
+"files":[{"quickkey":"synthkey0000002","filename":"Part 2.rar","size":"2048","hash":""}]},
+"result":"Success","current_api_version":"1.5"}}

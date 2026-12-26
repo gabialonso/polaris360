@@ -1,0 +1,13 @@
+[package]
+name = "forja-resolvers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+percent-encoding = "2.3"
+serde_json = "1"
+ureq = "3.6"
+url = "2.5"

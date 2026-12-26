@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+aurora-asset = { git = "https://github.com/XboxUnity/AuroraAssetEditor", rev = "3e7dc1e0de5878b5b755980cdf7d367759024ac9" }
+aurora-image = { git = "https://github.com/XboxUnity/AuroraAssetEditor", rev = "3e7dc1e0de5878b5b755980cdf7d367759024ac9" }
+iso2god = { git = "https://github.com/iliazeus/iso2god-rs", rev = "76207d7d7f89f551c7a5769560c0073e9ffe50e9" }
