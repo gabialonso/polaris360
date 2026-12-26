@@ -1,3 +1,5 @@
+<img src="docs/brand/icon-256.png" width="96" alt="">
+
 # Polaris360
 
 Polaris360 prepares your own Xbox 360 games for a modded console running the Aurora dashboard. The goal: paste links, and it downloads and extracts them, identifies each game, converts ISO images to Games on Demand (GOD), builds the Aurora cover and copies everything to a USB drive.
@@ -14,7 +16,7 @@ Polaris360 prepares your own Xbox 360 games for a modded console running the Aur
 | ISO → GOD | Output matches `iso2god` on test images |
 | Aurora covers (`.asset`) | Same structure as real files; not yet seen on a console |
 | Verified USB copy (FAT32) | Library only; not yet tested on a real drive |
-| Graphical interface | Designed, not built yet |
+| Graphical interface | In progress |
 
 Polaris360 does not search for games, host them, or bypass captchas, waiting times or paid accounts. Use it with games you own.
 
@@ -22,11 +24,12 @@ Polaris360 does not search for games, host them, or bypass captchas, waiting tim
 
 Concept images for the interface, which is not built yet. The games shown are made up. Measures and colours are in [docs/design.md](docs/design.md).
 
+![Queue](docs/mockups/desktop-en/01-queue.jpg)
+
 | | |
 |---|---|
-| ![Home](docs/mockups/final-en/01-home.jpg) | ![Queue](docs/mockups/final-en/02-queue.jpg) |
-| ![Library](docs/mockups/final-en/03-library.jpg) | ![Cover editor](docs/mockups/final-en/04-cover-editor.jpg) |
-| ![USB](docs/mockups/final-en/05-usb.jpg) | ![Settings](docs/mockups/final-en/06-settings.jpg) |
+| ![Library](docs/mockups/desktop-en/02-library.jpg) | ![Cover editor](docs/mockups/desktop-en/03-cover-editor.jpg) |
+| ![Copy to USB](docs/mockups/desktop-en/04-usb-copy.jpg) | ![Settings](docs/mockups/desktop-en/05-settings.jpg) |
 
 ## Build
 

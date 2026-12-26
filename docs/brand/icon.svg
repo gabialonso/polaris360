@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Polaris360</title>
+  <rect width="64" height="64" rx="14" fill="#1b2a0c"/>
+  <path d="M56 40A26 26 0 1 1 24 7.300" fill="none" stroke="#5f9400" stroke-width="5" stroke-linecap="round"/>
+  <path d="M36 4l8 18 16 8-16 8-8 18-8-18-16-8 16-8z" fill="#b9ec2c"/>
+  <path d="M36 4v26l-8-8zM60 30H36l8-8zM36 56V30l8 8zM12 30h24l-8 8z" fill="#efffc2"/>
+</svg>
