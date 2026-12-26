@@ -258,8 +258,8 @@ msgstr "Espacio en la unidad después de copiar"
 msgid "Frequently asked questions"
 msgstr "Preguntas frecuentes"
 
-msgid "GB free after copying. Nothing is deleted or replaced."
-msgstr "GB libres después de copiar. No se borra ni se reemplaza nada."
+msgid " GB free after copying. Nothing is deleted or replaced."
+msgstr " GB libres después de copiar. No se borra ni se reemplaza nada."
 
 msgid "GOD goes to the Content folder on the USB; the game folder goes to Games"
 msgstr "GOD va a la carpeta Content del USB; la carpeta del juego va a Games"
@@ -476,6 +476,12 @@ msgstr "Descargas simultáneas"
 
 msgid "Size"
 msgstr "Tamaño"
+
+msgid "Something failed"
+msgstr "Algo falló"
+
+msgid "({} parts)"
+msgstr "({} partes)"
 
 msgid "Sort by "
 msgstr "Ordenar por "

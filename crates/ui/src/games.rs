@@ -1,6 +1,6 @@
 //! Turns the queue into the rows of the window: one per download, one per game once it is ready.
 
-use crate::i18n::t;
+use crate::i18n::{fill, t};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -9,7 +9,6 @@ use polaris_core::{File, Group};
 use crate::{State, engine::Live, table::Game};
 
 const GB: f32 = 1e9;
-const UNKNOWN: &str = "Something failed";
 
 pub fn games(files: Vec<File>, groups: Vec<Group>, live: &Live, paused: bool) -> Vec<Game> {
     let mut groups: BTreeMap<_, _> = groups.into_iter().map(|g| (g.dir.clone(), g)).collect();
@@ -91,7 +90,7 @@ fn pending(files: &[File], group: Option<&Group>, live: &Live, paused: bool) -> 
             [file] => file.name.clone(),
             [file, ..] => {
                 let folder = file.dir.file_name().unwrap_or_default().to_string_lossy();
-                format!("{folder} ({} partes)", files.len())
+                format!("{folder} {}", fill("({} parts)", &[&files.len()]))
             }
             [] => String::new(),
         },
@@ -159,7 +158,7 @@ fn pending(files: &[File], group: Option<&Group>, live: &Live, paused: bool) -> 
             }
             "error" => {
                 let status = match friendly(&message) {
-                    unknown if unknown == UNKNOWN && group.step == "extract" => {
+                    unknown if unknown == t("Something failed") && group.step == "extract" => {
                         t("Could not extract: the file is damaged").into()
                     }
                     status => status,
@@ -277,7 +276,9 @@ pub fn friendly(message: &str) -> String {
         ("copy cancelled", t("Copy cancelled")),
     ];
     let found = known.iter().find(|(text, _)| message.contains(text));
-    found.map_or(t(UNKNOWN), |(_, plain)| plain).into()
+    found
+        .map_or(t("Something failed"), |(_, plain)| plain)
+        .into()
 }
 
 #[cfg(test)]

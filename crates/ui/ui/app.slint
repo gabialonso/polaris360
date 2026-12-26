@@ -492,7 +492,7 @@ export component App inherits Window {
                                     spacing: 6px;
                                     Capacity { total: root.drive.capacity; used: root.drive.capacity - root.drive.free; selected: root.copy-size; height: 12px; }
                                     Label {
-                                        text: root.copy-count == 0 ? @tr("Tick the games you want below") : root.left-after < 0 ? @tr("Not enough space: ") + (-root.left-after).to-fixed(1) + @tr(" GB too much") : root.left-after.to-fixed(1) + @tr("GB free after copying. Nothing is deleted or replaced.");
+                                        text: root.copy-count == 0 ? @tr("Tick the games you want below") : root.left-after < 0 ? @tr("Not enough space: ") + (-root.left-after).to-fixed(1) + @tr(" GB too much") : root.left-after.to-fixed(1) + @tr(" GB free after copying. Nothing is deleted or replaced.");
                                         font-size: Theme.note;
                                         wrap: word-wrap;
                                         color: root.left-after < 0 ? Theme.error : Theme.text-2;

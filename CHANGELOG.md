@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-12-26
+
+### Fixed
+- An unknown error was shown in English when the app was in Spanish, and the number of parts of a file in Spanish when it was in English.
+- Copy to USB was missing a space in the free space after copying.
+
 ## [0.3.1] — 2026-12-26
 
 ### Added

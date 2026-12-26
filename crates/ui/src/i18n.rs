@@ -65,4 +65,36 @@ mod tests {
         assert_eq!(texts.get("Eject").map(String::as_str), Some("Expulsar"));
         assert!(!texts.contains_key(""), "the header is not a text");
     }
+
+    #[test]
+    fn every_text_has_a_translation() {
+        let texts = super::parse(super::SPANISH);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut missing = Vec::new();
+        for entry in ["src", "ui"]
+            .map(|dir| root.join(dir).read_dir().unwrap())
+            .into_iter()
+            .flatten()
+        {
+            let path = entry.unwrap().path();
+            if path.is_dir() || path.ends_with("i18n.rs") {
+                continue;
+            }
+            let code = std::fs::read_to_string(&path).unwrap();
+            for start in ["@tr(", " t(", "(t(", "::t(", "fill("] {
+                for rest in code.split(start).skip(1) {
+                    let Some(rest) = rest.trim_start().strip_prefix('"') else {
+                        continue;
+                    };
+                    let key = rest.split('"').next().unwrap();
+                    // The outer spaces join the text to a number.
+                    let ends = |text: &str| (text.starts_with(' '), text.ends_with(' '));
+                    if texts.get(key).is_none_or(|text| ends(text) != ends(key)) {
+                        missing.push(key.to_string());
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "{missing:?}");
+    }
 }
