@@ -1,135 +1,103 @@
 # Polaris360 design
 
-A desktop app for getting games onto a USB drive quickly: paste links, pick the drive, copy.
-The look is one bright white studio with lime light rising from a wall of slats, a glossy floor and a 3D game case. The work happens in dense, plain lists on top of it.
+A desktop app for copying games to a USB drive: paste links, pick the drive, copy.
+It is plain on purpose: a dark window, flat panels and one main action per screen. Nothing should need a manual.
 
-Reference screens: [`mockups/desktop-en`](mockups/desktop-en). Icon: [`brand/icon.svg`](brand/icon.svg). Measures are logical pixels, shown in a maximised 1920x1080 window.
+Reference screens: [`mockups/desktop`](mockups/desktop) (Spanish) and [`mockups/desktop-en`](mockups/desktop-en). The first, brighter version is kept in [`mockups/desktop-v1`](mockups/desktop-v1) for reference only. Icon: [`brand/icon.svg`](brand/icon.svg). Measures are logical pixels in a maximised 1920x1080 window.
+
+## Look
+
+- **Dark by default.** Background `#131713`, sidebar `#161a17`, panels `#1c211d`, borders `#2c342e`.
+- **Text:** `#eef4e4` main, `#9aa892` secondary. Both pass AA on every panel.
+- **Accent lime `#b9ec2c`** only for: focus outline, the selected page, the main button, progress and "done" text. Its dark text is `#142008`.
+- **Errors** are `#ff8a75` text with a short sentence, never colour alone.
+- **Flat:** no gloss, no reflections, no glass gradients and no light beams. Panels are one solid colour with a 1 px border and a 10 px radius.
+- **The game case** is the only illustration: a rendered image on the dark background, with no floor, no shadow and no reflection.
 
 ## Window
 
 | Area | Size | Content |
 |---|---|---|
-| Title bar | set by the system | Do not draw it; the mockups show a KDE one. Title: `Queue — Polaris360` |
-| Toolbar | 66 high | Paste links, Copy to USB, selection total, search |
-| Sidebar | 248 wide | Queue, Library, Covers, Copy to USB, Settings; the USB card is pinned at the bottom |
-| Centre | fills the rest | The list or editor |
-| Details | 420 wide | 3D case standing on the studio floor, data panel below |
-| Status bar | 32 high | Download speed, current work, free disk space |
+| Title bar | set by the system | Breeze style; the mockups draw one. Title: `Queue — Polaris360` |
+| Sidebar | 236 wide | Queue, Library, Covers, Copy to USB, Settings; USB card at the bottom |
+| Main | fills the rest | Toolbar, then the list |
+| Details | 380 wide | Case, title, a few facts, two buttons |
+| Status bar | 32 high | What is running; free disk space |
 
-Gaps are 12 to 16. Panels have radius 12, a 1 px `#a9ba8f` border and a soft shadow.
+**Minimum window: 1100x680.** Proposals, not yet built:
+- Below 1400 wide, the details panel closes; a row click or a button opens it over the list.
+- Below 1200 wide, the sidebar shows icons only.
+- Table columns hide in this order: size, status detail. Name and status always stay.
 
-**Minimum window: 1100x680.** These steps are proposals, not mockups:
-- Below 1500 wide, the details panel closes; a button or double click opens it over the list.
-- Below 1280 wide, the sidebar shows icons only (56 wide, with tooltips). The USB card becomes a drive icon with the space left.
-- Table columns hide in this order: time left, speed, format, TitleID. Name, step and status always stay.
-- Below 800 high, the list scrolls. The toolbar, paste field and USB card stay in place.
+## Queue, one main action
 
-## Basic path
+- **Main action:** "Copy to USB (4)" at the top right, big and lime. It is the only lime button on the screen.
+- **Paste field:** always visible above the list. Enter adds the links.
+- **Filters:** All, In progress, Ready, With problems. Nothing else.
+- **Columns:** tick, cover, game, status (with a bar for progress), size. TitleID, speed and time left live in the details panel.
+- **Status wording:** plain and short: "Converting · 62%", "Ready to copy", "Not enough space", "Password needed", "Waiting".
+- **Details:** case, name, one line, then TitleID, speed, time left and source. Two buttons: Pause and Remove.
 
-1. Paste links (`Ctrl+V` anywhere outside a text field, or the field on top of the queue).
-2. Check the drive in the USB card. If only one is suitable, it is already chosen.
-3. Copy to USB (`Ctrl+G`): opens the copy screen with the ticked games; its button starts the copy.
+## Other screens
 
-The app never formats, deletes or replaces anything on the drive. Drives that are not FAT32 are listed with the reason they cannot be used.
+- **Library:** the same list with tick, cover, game, size, "On USB" and cover state. Filters: All, Not copied, No cover.
+- **Covers:** list of games (missing ones marked "Missing"), then a crop sheet with one zoom slider. Drag the image to move it. Buttons: Choose another image, Reset, Save cover.
+- **Copy to USB:** two drive cards (a drive that is not FAT32 says why it cannot be used), a bar showing free space, then "Left after copying". The big button copies. The line under it says nothing on the drive is deleted or replaced.
+- **Settings:** Language, Download folder, and one closed row, **Advanced options**. Nothing else.
 
-## Table
+## Advanced options (closed by default)
 
-- Header 36 high, rows 48 to 56. Twelve queue items fit without scrolling at 1080.
-- Queue columns: tick, cover, game, TitleID, size, format, step, status, speed, time left.
-- Library columns: tick, cover, game, TitleID, size, format, cover state, on USB, date added.
-- Numbers align right. Before detection, show the file name in regular weight, a blank cover and `-` for the TitleID.
-- **Step** is eight segments plus the step name: Link, Download, Extract, Detect, Convert, Cover, Copy, Verify. Done is green, current is outlined lime, failed is red.
-- **Status** says what is happening, with a percentage and bar, or the problem in words: "Needs 3.2 GB more", "Password needed".
-- Click a header to sort; click again to reverse. The sorted header is bold with an arrow.
-- Filters sit above the table with their counts. Problems have their own filter, in red.
-- The ticked set and the current row are separate. Ticks feed batch actions and the USB card; the current row feeds the details panel. `Ctrl` or `Shift` click ticks several.
-- Batch actions sit on the filter row and are disabled when they do not apply.
+| Option | Choices | Default |
+|---|---|---|
+| Simultaneous downloads | 1 to 4 | 2 |
+| ISO images | Convert to GOD / Keep XEX folder | Convert to GOD |
 
-## USB card
-
-Always visible: drive name and menu, capacity bar, free now, selected, **left after**, eject. The bar shows used space in solid dark green and the selection in striped lime. If the selection does not fit, "left after" turns red, says how much is missing, and copying is disabled.
-
-## Advanced options
-
-One folded line under the queue and the copy list, showing the current values. It opens in place; the same options are in Settings.
-
-| Option | Default |
-|---|---|
-| Simultaneous downloads | 2 |
-| Connections per file | 8 |
-| ISO images | Convert to GOD (or keep an XEX folder) |
-| Verify after copying | On |
-| Delete temporary files when done | On |
+No other option is shown. Things that used to be options (connections per file, verification after copying, deleting temporary files) are fixed behaviour, not switches.
 
 ## Shortcuts
 
-Show them inside the buttons, and all together in Settings.
+No shortcut panel. Each button shows its shortcut in its tooltip only:
 
 | Action | Keys |
 |---|---|
 | Paste links | `Ctrl+V` |
 | Copy to USB | `Ctrl+G` |
 | Search | `Ctrl+F` |
-| Select all / toggle one | `Ctrl+A` / `Space` |
-| Pause or resume | `Ctrl+P` |
-| Retry | `F5` |
-| Edit cover / change image / save | `Ctrl+E` / `Ctrl+O` / `Ctrl+S` |
-| Remove from the list | `Del` |
+| Select all | `Ctrl+A` |
+| Remove from list | `Del` |
 
-Inside a text field, the normal text shortcuts win. Everything works with the keyboard alone, with a visible 2 px `#4d7f00` focus outline.
+Inside a text field the usual text shortcuts win. Every action must work from the keyboard, with a visible 2 px `#b9ec2c` outline on the focused control.
 
-## Colours
+## Words
 
-| Role | Value |
-|---|---|
-| Text / secondary text | `#1b2a0c` / `#3b4f26` |
-| Accent text, ticks, switches on | `#2f5a00` |
-| Main button, top to bottom | `#d3f56f`, `#b0e52a`, `#a0da0c`, `#b9ec2c`; border `#4d7f00` |
-| Current row and page | `#dcf791` to `#c6f04f`; border `#4d7f00` |
-| Ticked row / alternate row | `#ecf8cd` / `#f4f8ec` |
-| Progress | `#a4e020` to `#6ba800` |
-| Finished step / used space | `#5f9400` / `#4d6b2a` |
-| Error | `#a02015` text, `#b3261a` fill |
-| Panels | white at 97% |
-
-Lime is only a fill, with dark text on it. Never use it as text on white, and never signal state by colour alone.
+Short and plain, with no jargon in the main path. Use "Copy to USB", not "Export"; "Ready", not "Completed"; "Password needed", not "Authentication required". Spanish uses voseo (`Pegá`, `Elegí`).
 
 ## Type
 
-Selawik from `assets/fonts/selawik`, using the real weight files and no synthetic bold. Titles inside covers keep their own lettering.
+Selawik from `assets/fonts/selawik`, using the real weight files and no synthetic bold.
 
 | Element | Size | Weight |
 |---|---|---|
-| Details title | 27 | 600 |
-| Section title | 20 | 600 |
-| Game name, sidebar | 18 | 600, 400 |
-| Body, table, buttons | 17 | 400 |
-| Filters, small buttons, notes | 16 | 400 |
-| Table header, step name, status bar | 15 | 400 |
-| Key hints | 14 | 400 |
+| Details title, section title | 27 / 21 | 600 |
+| Game name | 18 | 600 |
+| Body, buttons | 17 | 400 |
+| Status bar, column headers | 15 | 400 |
 
-Selawik has no U+2212 minus sign: use a hyphen for negative values.
+Selawik has no U+2212 minus: use a hyphen for negative values.
 
 ## Icon
 
-A lime pole star inside an open star trail, on dark green. Keep the tile: lime alone is hard to see on light title bars. It was checked at 16 px. Do not turn it into a full ring or an X.
+A lime pole star in an open trail, on dark green, in `brand/icon.svg`. It stays readable at 16 px. Keep the dark tile.
 
 ## Motion
 
-Starting values, not yet tested in a running build. Lists never animate while data updates.
+Starting values, not yet tested in a running build.
 
-| Change | Time | Curve |
-|---|---|---|
-| Hover, focus | 80 ms | ease-out |
-| Page change | 120 ms | fade |
-| Advanced options open | 160 ms | ease-out |
-| Case changes to another game | 200 ms | fade |
-| Case turn in the cover editor | 350 ms | ease-in-out |
+| Change | Time |
+|---|---|
+| Hover, focus | 80 ms |
+| Page change | 120 ms |
+| Details panel open or close | 160 ms |
+| Case changes to another game | 200 ms |
 
 With **Reduce motion**, all of these are instant. Follow the system preference on first run.
-
-## Prerendered or live
-
-- **Prerendered:** two backgrounds with the same camera, the empty studio and the one with the USB drive. Anchor them to the bottom right so the floor stays under the case.
-- **Generated and cached:** the case with its perspective, shadow and reflection, made when a cover is saved. Cache a short frame sequence for turning it, and a small thumbnail for lists.
-- **Live:** everything else. Panels are plain translucent white, with no background blur. While the crop is dragged, update the flat sheet live and the case when the user stops.

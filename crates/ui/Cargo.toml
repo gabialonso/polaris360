@@ -1,0 +1,28 @@
+[package]
+name = "polaris-ui"
+description = "Polaris360 desktop window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "polaris360"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+# Never called: turns on the WebP decoder of the crate Slint already uses.
+image = { workspace = true, features = ["webp"] }
+# winit covers Wayland and X11; FemtoVG draws on the GPU with plain OpenGL and builds without Skia.
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
+polaris-core = { path = "../core" }
+polaris-resolvers = { path = "../resolvers" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Never called: loads fontconfig at run time, so its development package is not needed to build.
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[build-dependencies]
+slint-build = "1.19.1"

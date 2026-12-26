@@ -1,0 +1,211 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Label, Icon, Bar, Tick } from "widgets.slint";
+
+export enum Tone { plain, good, bad }
+export enum Column { name, size, status }
+
+export struct Row {
+    name: string,
+    // Before detection the name is only a file name.
+    detected: bool,
+    thumb: image,
+    size: float,
+    status: string,
+    tone: Tone,
+    // Below zero when there is nothing to measure.
+    progress: float,
+    ticked: bool,
+    current: bool,
+}
+
+component Cover inherits Rectangle {
+    in property <image> thumb;
+    width: 28px;
+    height: 39px;
+    border-radius: 2px;
+    clip: true;
+    background: Theme.raised;
+    if root.thumb.width > 0: Image { width: 100%; height: 100%; source: root.thumb; accessible-role: none; }
+    if root.thumb.width == 0: Icon { source: Icons.case; tint: Theme.text-2; }
+}
+
+component Header inherits Rectangle {
+    in property <string> label;
+    in property <bool> sorted;
+    in property <bool> ascending;
+    in property <bool> right;
+    callback sort;
+    accessible-role: button;
+    accessible-label: "Sort by " + label;
+    accessible-description: !sorted ? "" : ascending ? "Ascending" : "Descending";
+    accessible-action-default => { root.sort(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.sort(); }
+    }
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: root.right ? end : start;
+        Label {
+            text: root.label;
+            font-size: Theme.small;
+            font-weight: root.sorted ? 600 : 400;
+            color: root.sorted || touch.has-hover ? Theme.text : Theme.text-2;
+            accessible-role: none;
+        }
+        if root.sorted: VerticalLayout {
+            alignment: center;
+            Icon { width: 14px; height: 14px; source: root.ascending ? Icons.down : Icons.up; }
+        }
+    }
+}
+
+export component GameTable inherits FocusScope {
+    in property <[Row]> rows;
+    in property <int> current: -1;
+    in property <bool> has-sort;
+    in property <Column> sorted;
+    in property <bool> ascending;
+    in property <bool> all-ticked;
+    callback sort(column: Column);
+    callback click(row: int, ctrl: bool, shift: bool);
+    callback tick(row: int);
+    callback context(row: int);
+    callback move(delta: int, shift: bool);
+    callback tick-all;
+    callback open;
+
+    property <length> row-height: 54px;
+    property <length> size-width: 90px;
+    property <length> status-width: max(210px, min(320px, self.width * 0.34));
+    property <int> page: max(1, floor(list.height / row-height) - 1);
+
+    accessible-role: table;
+    accessible-label: "Games";
+    accessible-item-count: rows.length;
+    accessible-delegate-focus: current;
+
+    function reveal() {
+        if (current >= 0) {
+            list.content-y = min(0px, clamp(list.content-y, list.height - (current + 1) * row-height, -current * row-height));
+        }
+    }
+    changed current => { reveal(); }
+
+    key-pressed(event) => {
+        if (event.text == Key.UpArrow) {
+            root.move(-1, event.modifiers.shift);
+        } else if (event.text == Key.DownArrow) {
+            root.move(1, event.modifiers.shift);
+        } else if (event.text == Key.PageUp) {
+            root.move(-root.page, event.modifiers.shift);
+        } else if (event.text == Key.PageDown) {
+            root.move(root.page, event.modifiers.shift);
+        } else if (event.text == Key.Home) {
+            root.move(-root.rows.length, event.modifiers.shift);
+        } else if (event.text == Key.End) {
+            root.move(root.rows.length, event.modifiers.shift);
+        } else if (event.text == " ") {
+            root.tick(root.current);
+        } else if (event.text == Key.Return) {
+            root.open();
+        } else {
+            return reject;
+        }
+        accept
+    }
+
+    VerticalLayout {
+        Rectangle {
+            height: 36px;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 14px;
+                all := TouchArea {
+                    width: 20px;
+                    mouse-cursor: pointer;
+                    accessible-role: checkbox;
+                    accessible-label: "Select all";
+                    accessible-checkable: true;
+                    accessible-checked: root.all-ticked;
+                    accessible-action-default => { root.tick-all(); }
+                    clicked => { root.tick-all(); }
+                    Tick { on: root.all-ticked; }
+                }
+                Rectangle { width: 28px; }
+                Header { label: "Game"; sorted: root.has-sort && root.sorted == Column.name; ascending: root.ascending; sort => { root.sort(Column.name); } horizontal-stretch: 1; }
+                Header { label: "Size"; right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; sort => { root.sort(Column.size); } width: root.size-width; }
+                Header { label: "Status"; sorted: root.has-sort && root.sorted == Column.status; ascending: root.ascending; sort => { root.sort(Column.status); } width: root.status-width; }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+        }
+        list := ListView {
+            for row[i] in root.rows: Rectangle {
+                height: root.row-height;
+                background: row.current ? Theme.current : hit.has-hover ? Theme.raised : row.ticked ? Theme.ticked : transparent;
+                accessible-role: list-item;
+                accessible-label: row.name + ", " + row.size.to-fixed(1) + " GB, " + row.status + (row.progress < 0 ? "" : " " + round(row.progress * 100) + "%");
+                accessible-item-index: i;
+                accessible-item-selectable: true;
+                accessible-item-selected: row.current;
+                accessible-checkable: true;
+                accessible-checked: row.ticked;
+                accessible-action-default => { root.tick(i); }
+                hit := TouchArea {
+                    double-clicked => { root.open(); }
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            root.focus();
+                            if (event.button == PointerEventButton.right) {
+                                root.context(i);
+                            } else if (event.button == PointerEventButton.left) {
+                                root.click(i, event.modifiers.control, event.modifiers.shift);
+                            }
+                        }
+                    }
+                }
+                Rectangle { x: 0; width: 3px; background: row.current ? Theme.lime : transparent; }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; opacity: 0.6; }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 14px;
+                    TouchArea {
+                        width: 20px;
+                        mouse-cursor: pointer;
+                        clicked => { root.focus(); root.tick(i); }
+                        Tick { on: row.ticked; }
+                    }
+                    VerticalLayout { alignment: center; Cover { thumb: row.thumb; } }
+                    Label { text: row.name; font-size: Theme.name; font-weight: row.detected ? 600 : 400; horizontal-stretch: 1; accessible-role: none; }
+                    Label { text: row.size.to-fixed(1) + " GB"; width: root.size-width; horizontal-alignment: right; accessible-role: none; }
+                    VerticalLayout {
+                        width: root.status-width;
+                        alignment: center;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            Label {
+                                text: row.status;
+                                horizontal-stretch: 1;
+                                font-weight: row.tone == Tone.plain ? 400 : 600;
+                                color: row.tone == Tone.bad ? Theme.error : row.tone == Tone.good ? Theme.lime : Theme.text;
+                                accessible-role: none;
+                            }
+                            if row.progress >= 0: Label { text: round(row.progress * 100) + "%"; font-weight: 600; accessible-role: none; }
+                        }
+                        if row.progress >= 0: Bar { value: row.progress; accessible-role: none; }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        border-width: 2px;
+        border-color: Theme.lime;
+        border-radius: 11px;
+        opacity: root.has-focus ? 1 : 0;
+        animate opacity { duration: Theme.focus; easing: ease-out; }
+    }
+}

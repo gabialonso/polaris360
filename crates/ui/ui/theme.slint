@@ -1,0 +1,56 @@
+import "../../../assets/fonts/selawik/selawk.ttf";
+import "../../../assets/fonts/selawik/selawkl.ttf";
+import "../../../assets/fonts/selawik/selawksl.ttf";
+import "../../../assets/fonts/selawik/selawksb.ttf";
+import "../../../assets/fonts/selawik/selawkb.ttf";
+
+export global Theme {
+    // Set once at startup from the system preference.
+    in property <bool> reduce-motion;
+
+    out property <color> window: #11180a;
+    out property <color> bar: #161f0d;
+    out property <color> panel: #1b2510;
+    out property <color> raised: #263318;
+    out property <color> hover: #31411f;
+    out property <color> line: #324020;
+    out property <color> outline: #7d9062;
+    out property <color> text: #eef5e2;
+    out property <color> text-2: #b6c59f;
+    out property <color> lime: #b9ec2c;
+    out property <color> lime-hover: #cdf65a;
+    out property <color> on-lime: #1b2a0c;
+    out property <color> ticked: #22300f;
+    out property <color> current: #33471a;
+    out property <color> done: #7fb51c;
+    out property <color> used: #6f8a4a;
+    out property <color> track: #35432a;
+    out property <color> error: #ff9b8c;
+    out property <color> error-fill: #e0513f;
+
+    out property <length> title: 27px;
+    out property <length> heading: 20px;
+    out property <length> name: 18px;
+    out property <length> body: 17px;
+    out property <length> small: 15px;
+
+    out property <duration> focus: reduce-motion ? 0ms : 80ms;
+    out property <duration> page: reduce-motion ? 0ms : 120ms;
+    out property <duration> open: reduce-motion ? 0ms : 160ms;
+    out property <duration> case: reduce-motion ? 0ms : 200ms;
+}
+
+export global Icons {
+    out property <image> link: @image-url("../../../assets/ui/icons/link.svg");
+    out property <image> usb: @image-url("../../../assets/ui/icons/usb.svg");
+    out property <image> queue: @image-url("../../../assets/ui/icons/queue.svg");
+    out property <image> library: @image-url("../../../assets/ui/icons/library.svg");
+    out property <image> covers: @image-url("../../../assets/ui/icons/covers.svg");
+    out property <image> settings: @image-url("../../../assets/ui/icons/settings.svg");
+    out property <image> search: @image-url("../../../assets/ui/icons/search.svg");
+    out property <image> right: @image-url("../../../assets/ui/icons/right.svg");
+    out property <image> down: @image-url("../../../assets/ui/icons/down.svg");
+    out property <image> up: @image-url("../../../assets/ui/icons/up.svg");
+    out property <image> check: @image-url("../../../assets/ui/icons/check.svg");
+    out property <image> case: @image-url("../../../assets/ui/icons/case.svg");
+}

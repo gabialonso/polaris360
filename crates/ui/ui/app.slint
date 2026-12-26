@@ -1,0 +1,457 @@
+import { Theme, Icons } from "theme.slint";
+import { Label, Icon, Panel, Pressable, Button, NavItem, Chip, Capacity, Field } from "widgets.slint";
+import { GameTable, Row, Column, Tone } from "table.slint";
+import { Details, Detail, Fact } from "details.slint";
+import { Settings, Options } from "settings.slint";
+
+export { Theme, Row, Column, Tone, Detail, Fact, Options }
+
+export enum Page { queue, library, covers, usb, settings }
+export enum State { working, failed, waiting, paused, ready }
+export enum Filter { all, active, ready, problems, not-on-usb, no-cover }
+export enum Action { add-links, pause, retry, remove, change-image, copy, change-folder }
+
+export struct FilterChip { filter: Filter, label: string }
+
+export struct Drive {
+    name: string,
+    file-system: string,
+    capacity: float,
+    free: float,
+    // Why it cannot be used, or empty.
+    problem: string,
+}
+
+component DriveCard inherits Pressable {
+    in property <Drive> drive;
+    in property <bool> current;
+    height: 72px;
+    radius: 10px;
+    label: drive.name;
+    active: drive.problem == "";
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: current;
+    accessible-description: note.text;
+    Rectangle {
+        border-radius: root.radius;
+        border-width: root.current ? 2px : 1px;
+        border-color: root.current ? Theme.lime : Theme.line;
+        background: root.current ? Theme.current : root.hovered ? Theme.hover : Theme.raised;
+    }
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 14px;
+        VerticalLayout { alignment: center; Icon { width: 32px; height: 32px; source: Icons.usb; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Label { text: root.drive.name; font-size: Theme.name; font-weight: 600; accessible-role: none; }
+            note := Label {
+                text: root.drive.problem != "" ? root.drive.problem : root.drive.free.to-fixed(1) + " GB free of " + root.drive.capacity;
+                font-size: 16px;
+                color: root.drive.problem != "" ? Theme.error : Theme.text;
+                accessible-role: none;
+            }
+        }
+        if root.current: VerticalLayout { alignment: center; Icon { source: Icons.check; tint: Theme.lime; } }
+    }
+}
+
+export component App inherits Window {
+    title: names[page-index] + " — Polaris360";
+    icon: @image-url("../../../docs/brand/icon-256.png");
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    min-width: 1100px;
+    min-height: 680px;
+    background: Theme.window;
+    default-font-family: "Selawik";
+    default-font-size: Theme.body;
+    forward-focus: table;
+
+    in-out property <Page> page;
+    in property <[Row]> rows;
+    in property <int> current-row: -1;
+    in property <Detail> detail;
+    in property <image> case-a;
+    in property <image> case-b;
+    in property <bool> show-b;
+    in property <[FilterChip]> filters;
+    in property <Filter> current-filter;
+    in property <bool> has-sort;
+    in property <Column> sorted;
+    in property <bool> ascending: true;
+    in property <int> ticked-here;
+    in property <int> page-total;
+    in property <int> copy-count;
+    in property <float> copy-size;
+    in property <int> queue-count;
+    in property <int> library-count;
+    in property <int> missing-count;
+    in property <[Drive]> drives;
+    in-out property <int> drive-index: -1;
+    in property <string> folder;
+    in property <string> activity;
+    in property <string> disk;
+    in-out property <string> notice;
+    in-out property <Options> options: { downloads: 2, iso-to-god: true };
+
+    callback opened(page: Page);
+    callback search(text: string);
+    callback filter(filter: Filter);
+    callback sort(column: Column);
+    callback click(row: int, ctrl: bool, shift: bool);
+    callback tick(row: int);
+    callback context(row: int);
+    callback move(delta: int, shift: bool);
+    callback tick-all;
+    callback action(action: Action);
+    callback add-links(text: string);
+    pure callback is-text(data: data-transfer) -> bool;
+    pure callback dropped-text(data: data-transfer) -> string;
+
+    property <[string]> names: ["Queue", "Library", "Covers", "Copy to USB", "Settings"];
+    property <[Page]> pages: [Page.queue, Page.library, Page.covers, Page.usb, Page.settings];
+    property <int> page-index: page == Page.queue ? 0 : page == Page.library ? 1 : page == Page.covers ? 2 : page == Page.usb ? 3 : 4;
+    property <[image]> icons: [Icons.queue, Icons.library, Icons.covers, Icons.usb, Icons.settings];
+    property <[string]> counts: [queue-count > 0 ? queue-count : "", library-count > 0 ? library-count : "", missing-count > 0 ? missing-count + " missing" : "", "", ""];
+
+    property <bool> compact: self.width < 1280px;
+    property <bool> wide: self.width >= 1500px;
+    property <bool> details-open;
+    property <bool> has-details: page != Page.settings && current-row >= 0;
+    property <bool> docked: wide && page != Page.settings;
+    property <length> side: compact ? 72px : 248px;
+    property <Drive> drive: drive-index >= 0 ? drives[drive-index] : { };
+    property <float> left-after: drive.free - copy-size;
+    property <bool> can-copy: copy-count > 0 && drive-index >= 0 && left-after >= 0;
+
+    function go(target: Page) {
+        page = target;
+        details-open = false;
+        notice = "";
+        opened(target);
+        if (target == Page.settings) { keys.focus(); } else { table.focus(); }
+    }
+    function paste-links() {
+        go(Page.queue);
+        links.focus-in();
+        links.paste();
+    }
+    function copy() {
+        if (page != Page.usb) {
+            go(Page.usb);
+        } else if (can-copy) {
+            action(Action.copy);
+        }
+    }
+    function clear-search() {
+        find.text = "";
+        search("");
+        if (page != Page.settings) { table.focus(); }
+    }
+
+    keys := FocusScope {
+        KeyBinding { keys: @keys(Control + "1"); activated => { root.go(Page.queue); } }
+        KeyBinding { keys: @keys(Control + "2"); activated => { root.go(Page.library); } }
+        KeyBinding { keys: @keys(Control + "3"); activated => { root.go(Page.covers); } }
+        KeyBinding { keys: @keys(Control + "4"); activated => { root.go(Page.usb); } }
+        KeyBinding { keys: @keys(Control + "5"); activated => { root.go(Page.settings); } }
+        KeyBinding { keys: @keys(Control + V); activated => { root.paste-links(); } }
+        KeyBinding { keys: @keys(Control + G); activated => { root.copy(); } }
+        KeyBinding { keys: @keys(Control + F); activated => { if (root.page == Page.settings) { root.go(Page.library); } find.focus-in(); } }
+        KeyBinding { keys: @keys(Control + A); activated => { root.tick-all(); } }
+        KeyBinding { keys: @keys(Control + E); enabled: root.has-details; activated => { root.go(Page.covers); } }
+        KeyBinding { keys: @keys(Control + P); enabled: root.page == Page.queue && root.ticked-here > 0; activated => { root.action(Action.pause); } }
+        KeyBinding { keys: @keys(F5); enabled: root.page == Page.queue && root.ticked-here > 0; activated => { root.action(Action.retry); } }
+        KeyBinding { keys: @keys(Delete); enabled: (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0; activated => { root.action(Action.remove); } }
+        KeyBinding { keys: @keys(Escape); activated => { if (root.details-open) { root.details-open = false; } else { root.clear-search(); } } }
+
+        drop := DropArea {
+            can-drop(event) => { root.is-text(event.data) ? DragAction.copy : DragAction.none }
+            dropped(event) => {
+                root.go(Page.queue);
+                links.text = root.dropped-text(event.data);
+                links.focus-in();
+                DragAction.copy
+            }
+        }
+
+        // Toolbar
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 66px;
+            background: Theme.bar;
+            HorizontalLayout {
+                padding: 13px;
+                padding-left: 18px;
+                padding-right: 18px;
+                spacing: 12px;
+                Button { label: "Paste links"; tip: "Ctrl+V"; icon: Icons.link; clicked => { root.paste-links(); } }
+                Button { label: root.copy-count > 0 ? "Copy " + root.copy-count + " to USB" : "Copy to USB"; tip: "Ctrl+G"; icon: Icons.usb; primary: true; clicked => { root.copy(); } }
+                Label { text: root.copy-count == 0 ? "" : root.copy-count + (root.copy-count == 1 ? " game, " : " games, ") + root.copy-size.to-fixed(1) + " GB"; color: Theme.text-2; horizontal-stretch: 1; }
+                find := Field {
+                    width: root.compact ? 280px : 368px;
+                    visible: root.page != Page.settings;
+                    icon: Icons.search;
+                    placeholder: "Search name or TitleID";
+                    tip: "Ctrl+F";
+                    edited(text) => { root.search(text); }
+                    accepted => { table.focus(); }
+                    left => { root.clear-search(); }
+                }
+            }
+        }
+
+        // Sidebar
+        Rectangle {
+            x: 0;
+            y: 66px;
+            width: root.side;
+            height: parent.height - 98px;
+            background: Theme.bar;
+            VerticalLayout {
+                padding: 12px;
+                padding-top: 16px;
+                spacing: 4px;
+                VerticalLayout {
+                    spacing: 4px;
+                    accessible-role: tab-list;
+                    accessible-label: "Pages";
+                    for name[i] in root.names: NavItem {
+                        label: name;
+                        tip: root.compact ? name + "  Ctrl+" + (i + 1) : "Ctrl+" + (i + 1);
+                        icon: root.icons[i];
+                        count: root.counts[i];
+                        compact: root.compact;
+                        current: root.page-index == i;
+                        clicked => { root.go(root.pages[i]); }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+                if root.compact: Pressable {
+                    height: 64px;
+                    label: root.drive-index < 0 ? "No USB drive" : root.drive.name + ", " + root.left-after.to-fixed(1) + " GB left after copying";
+                    tip: self.label;
+                    clicked => { root.go(Page.usb); }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        HorizontalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.outline : Theme.text; } }
+                        Label { text: root.drive-index < 0 ? "None" : round(root.left-after) + " GB"; font-size: 14px; horizontal-alignment: center; color: root.left-after < 0 ? Theme.error : Theme.text; accessible-role: none; }
+                    }
+                }
+                if !root.compact: Panel {
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.outline : Theme.text; } }
+                            Label { text: root.drive-index < 0 ? "No USB drive" : root.drive.name; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; }
+                        }
+                        if root.drive-index < 0: Text { text: "Plug one in to copy games."; font-size: 16px; color: Theme.text-2; wrap: word-wrap; }
+                        if root.drive-index >= 0: Capacity { total: root.drive.capacity; used: root.drive.capacity - root.drive.free; selected: root.copy-size; }
+                        if root.drive-index >= 0: HorizontalLayout {
+                            Label { text: "Free now"; font-size: 16px; color: Theme.text-2; horizontal-stretch: 1; }
+                            Label { text: root.drive.free.to-fixed(1) + " GB"; font-size: 16px; }
+                        }
+                        if root.drive-index >= 0: HorizontalLayout {
+                            Label { text: root.left-after < 0 ? "Not enough space" : "Left after"; font-weight: 600; horizontal-stretch: 1; color: root.left-after < 0 ? Theme.error : Theme.text; }
+                            Label { text: root.left-after.to-fixed(1) + " GB"; font-size: Theme.name; font-weight: 600; color: root.left-after < 0 ? Theme.error : Theme.lime; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Centre
+        Rectangle {
+            x: root.side + 16px;
+            y: 66px + 14px;
+            width: parent.width - self.x - 16px - (root.docked ? 436px : 0px);
+            height: parent.height - self.y - 32px - 14px;
+
+            if root.page == Page.settings: Settings {
+                width: min(parent.width, 900px);
+                x: 0;
+                folder: root.folder;
+                options <=> root.options;
+                change-folder => { root.action(Action.change-folder); }
+            }
+
+            list-page := VerticalLayout {
+                visible: root.page != Page.settings;
+                spacing: 12px;
+
+                if root.page == Page.usb: Panel {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+                        Label { text: root.drives.length == 0 ? "Plug in a USB drive" : "Where to copy"; font-size: Theme.heading; font-weight: 600; }
+                        if root.drives.length == 0: Text { text: "It has to be formatted as FAT32. Nothing on it will be deleted or replaced."; color: Theme.text-2; wrap: word-wrap; }
+                        if root.drives.length > 0: HorizontalLayout {
+                            spacing: 12px;
+                            for item[i] in root.drives: DriveCard {
+                                horizontal-stretch: 1;
+                                preferred-width: 0px;
+                                drive: item;
+                                current: root.drive-index == i;
+                                clicked => { root.drive-index = i; }
+                            }
+                        }
+                        if root.drive-index >= 0: HorizontalLayout {
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 6px;
+                                Capacity { total: root.drive.capacity; used: root.drive.capacity - root.drive.free; selected: root.copy-size; height: 18px; }
+                                Label {
+                                    text: root.copy-count == 0 ? "Tick the games you want below" : root.left-after < 0 ? "Not enough space: " + (-root.left-after).to-fixed(1) + " GB missing" : root.left-after.to-fixed(1) + " GB left after copying. Nothing is deleted or replaced.";
+                                    font-size: 16px;
+                                    color: root.left-after < 0 ? Theme.error : Theme.text-2;
+                                }
+                            }
+                            Button {
+                                height: 50px;
+                                size: 20px;
+                                primary: true;
+                                active: root.can-copy;
+                                icon: Icons.usb;
+                                tip: "Ctrl+G";
+                                label: "Copy to " + root.drive.name;
+                                clicked => { root.copy(); }
+                            }
+                        }
+                    }
+                }
+
+                add := Panel {
+                    visible: root.page == Page.queue;
+                    height: self.visible ? 70px : 0px;
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 12px;
+                        links := Field {
+                            horizontal-stretch: 1;
+                            height: 46px;
+                            icon: Icons.link;
+                            placeholder: "Paste one or more links and press Enter";
+                            accepted => { if (self.text != "") { root.add-links(self.text); self.text = ""; } }
+                            left => { table.focus(); }
+                        }
+                        Button { height: 46px; label: "Add to queue"; tip: "Enter"; active: links.text != ""; clicked => { if (links.text != "") { root.add-links(links.text); links.text = ""; } } }
+                    }
+                }
+
+                Panel {
+                    vertical-stretch: 1;
+                    clip: true;
+                    VerticalLayout {
+                        HorizontalLayout {
+                            height: 52px;
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 8px;
+                            for chip in root.filters: VerticalLayout {
+                                alignment: center;
+                                Chip { label: chip.label; current: root.current-filter == chip.filter; problem: chip.filter == Filter.problems || chip.filter == Filter.no-cover; clicked => { root.filter(chip.filter); } }
+                            }
+                            Label { text: root.ticked-here == 0 ? "" : root.ticked-here + " selected"; color: Theme.lime; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; }
+                            if root.page == Page.queue: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Pause"; tip: "Ctrl+P"; active: root.ticked-here > 0; clicked => { root.action(Action.pause); } } }
+                            if root.page == Page.queue: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Retry"; tip: "F5"; active: root.ticked-here > 0; clicked => { root.action(Action.retry); } } }
+                            if root.page == Page.queue || root.page == Page.library: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Remove"; tip: "Del"; active: root.ticked-here > 0; clicked => { root.action(Action.remove); } } }
+                            if !root.wide && root.has-details: VerticalLayout { alignment: center; Button { height: 34px; size: 16px; label: "Details"; tip: "Enter"; clicked => { root.details-open = !root.details-open; } } }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            ContextMenuArea {
+                                enabled: root.rows.length > 0;
+                                Menu {
+                                    MenuItem { title: "Select or deselect"; activated => { root.tick(root.current-row); } }
+                                    MenuItem { title: "Edit cover"; activated => { root.go(Page.covers); } }
+                                    MenuSeparator {}
+                                    MenuItem { title: "Pause"; enabled: root.page == Page.queue && root.ticked-here > 0; activated => { root.action(Action.pause); } }
+                                    MenuItem { title: "Retry"; enabled: root.page == Page.queue && root.ticked-here > 0; activated => { root.action(Action.retry); } }
+                                    MenuItem { title: "Remove from the list"; enabled: (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0; activated => { root.action(Action.remove); } }
+                                }
+                                table := GameTable {
+                                    rows: root.rows;
+                                    current: root.current-row;
+                                    has-sort: root.has-sort;
+                                    sorted: root.sorted;
+                                    ascending: root.ascending;
+                                    all-ticked: root.rows.length > 0 && root.ticked-here == root.rows.length;
+                                    sort(c) => { root.sort(c); }
+                                    click(i, ctrl, shift) => { root.click(i, ctrl, shift); }
+                                    tick(i) => { root.tick(i); }
+                                    context(i) => { root.context(i); }
+                                    move(delta, shift) => { root.move(delta, shift); }
+                                    tick-all => { root.tick-all(); }
+                                    open => { root.details-open = !root.wide; }
+                                }
+                            }
+                            if root.rows.length == 0: VerticalLayout {
+                                alignment: center;
+                                spacing: 6px;
+                                Label {
+                                    text: root.page-total > 0 ? "No game matches" : root.page == Page.queue ? "The queue is empty" : root.page == Page.covers ? "No covers yet" : "No games yet";
+                                    font-size: Theme.heading;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                }
+                                Label {
+                                    text: root.page-total > 0 ? "Press Esc to clear the search, or choose All." : root.page == Page.queue ? "Paste a link above to start." : "Finished games will appear here.";
+                                    color: Theme.text-2;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Details: beside the list when it fits, over it when it does not
+        if root.has-details && (root.docked || root.details-open): Details {
+            x: parent.width - self.width - 16px;
+            y: 80px;
+            width: 420px;
+            height: parent.height - self.y - 46px;
+            detail: root.detail;
+            case-a: root.case-a;
+            case-b: root.case-b;
+            show-b: root.show-b;
+            closable: !root.docked;
+            action: root.page == Page.covers ? "Change image" : "Edit cover";
+            act => { if (root.page == Page.covers) { root.action(Action.change-image); } else { root.go(Page.covers); } }
+            close => { root.details-open = false; table.focus(); }
+        }
+
+        // Status bar
+        Rectangle {
+            x: 0;
+            y: parent.height - 32px;
+            width: 100%;
+            height: 32px;
+            background: Theme.bar;
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                Label { text: root.notice != "" ? root.notice : root.activity; font-size: Theme.small; color: root.notice != "" ? Theme.lime : Theme.text-2; horizontal-stretch: 1; accessible-live-region: polite; }
+                Label { text: root.disk; font-size: Theme.small; color: Theme.text-2; }
+            }
+        }
+
+        if drop.has-drag: Rectangle {
+            background: #11180ae0;
+            border-width: 4px;
+            border-color: Theme.lime;
+            Label { text: "Drop the links to add them"; color: Theme.lime; font-size: Theme.title; font-weight: 600; }
+        }
+    }
+}
