@@ -48,7 +48,7 @@ On the drive:
 
 - `.asset` files come from `aurora-asset` and `aurora-image` (AuroraAssetEditor v2, pinned commit).
 - ISO → GOD uses `iso2god` as a library and always writes to a new folder. Directories are read with our own XDVDFS reader because the one in `iso2god` stops at empty files. Images are not trimmed until a trimmed GOD works on a console.
-- Linux is moving from the RPM to a Flatpak (`packaging/*.yml`) and Windows gets an `.exe`; no deb, snap or others. The RPM goes away once the Flatpak has copied to a real USB drive.
+- Packages: a Flatpak for Linux (`packaging/*.yml`) and an `.exe` for Windows. No RPM, deb, snap or others.
 - Drives come from UDisks over D-Bus, because a Flatpak sees neither devices nor `lsblk`.
 - RAR: `unar` if it is there, otherwise 7-Zip. The Flatpak carries the official 7-Zip, which reads RAR; Fedora's does not.
 - Flathub requires disclosing AI-generated code, and accepts neither AI-assisted manifests nor pull requests opened by an agent. An agent must not prepare or send that submission.
@@ -69,14 +69,14 @@ XDG_DATA_HOME=$(mktemp -d) cargo run --bin polaris360   # real app, empty queue
 
 The tests need `aria2c`, 7-Zip and `unar`. Use invented games for tests and screenshots.
 
-**Release** (after approval): set the version in `Cargo.toml`, `packaging/polaris360.spec` and `packaging/*.metainfo.xml`; date the changelog section; run `cargo update --workspace`; commit; push `main`; push the tag `vX.Y.Z`. CI builds the RPM and publishes the release.
+**Release** (after approval): set the version in `Cargo.toml` and `packaging/*.metainfo.xml`; date the changelog section; run `cargo update --workspace`; commit; push `main`; push the tag `vX.Y.Z`. CI builds the Flatpak and publishes the release.
 
 ## State
 
 Works, with tests: the whole process, from links to a copy on a folder that stands for the drive.
 
 Never confirmed on real hardware:
-- Copy to a real USB drive, and its speed.
+- Copy speed on a real USB drive, and a large game on one. A 34 MB copy to `Content` from the Flatpak worked (December 2026).
 - Any game, GOD or cover opened on a console. Whether Aurora scans `Content` depends on its configured paths.
 - `User/Import/<TitleID>/cover.png` as another way to install a cover (not implemented).
 - A RAR made by WinRAR and a complete ISO.
@@ -98,7 +98,7 @@ Not built: automatic covers, cover editor, macOS.
 | `xbox/src/xdvdfs.rs`, `core/src/copy.rs` | `FileExt::read_at` | `FileExt::seek_read` (it moves the cursor) |
 | `ui` | Portal file chooser, D-Bus single window and links, `xdg-open` | Native dialog, named pipe or mutex, link scheme in the registry, `ShellExecute` |
 | `cli` | `/dev/tty`, `stty` | Console API |
-| Packaging | RPM | Installer that brings `aria2c` and 7-Zip (the official one also reads RAR) |
+| Packaging | Flatpak | Installer that brings `aria2c` and 7-Zip (the official one also reads RAR) |
 
 Suggested order: add a `windows-latest` CI job; make `xbox`, `aurora` and `resolvers` pass; then `extract`, `download`, `core` and `cli`; then `usb`, with tests on a disposable drive; the window last. Keep Linux green in every step.
 

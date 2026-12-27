@@ -23,7 +23,7 @@ Polaris360 prepares your own games for a modded Xbox 360 with the Aurora dashboa
 
 The window is in Spanish or English and has a built-in guide (F1).
 
-> **Early development.** The process is covered by tests, but nothing has been confirmed yet on a real USB drive or console.
+> **Early development.** The process is covered by tests and has copied to a real USB drive. Results on the console are not documented yet.
 
 | Copy to USB | Guide |
 |---|---|
@@ -35,9 +35,11 @@ The window is in Spanish or English and has a built-in guide (F1).
 
 | System | State |
 |---|---|
-| Fedora | Download the `.rpm` from [Releases](https://github.com/gabialonso/polaris360/releases/latest) and open it, or run `sudo dnf install ./polaris360-*.rpm` |
-| Other Linux | [Build it](#build) |
-| Windows, macOS | Not available yet. What Windows needs is listed in [AGENTS.md](AGENTS.md#windows) |
+| Linux (x86-64) | Download the `.flatpak` from [Releases](https://github.com/gabialonso/polaris360/releases/latest) and open it, or run `flatpak install --user ./polaris360-x86_64.flatpak` |
+| Windows | Next. What it needs is listed in [AGENTS.md](AGENTS.md#windows) |
+| macOS | Not planned for now |
+
+The Flatpak keeps downloads in `~/.var/app/io.github.gabialonso.polaris360` unless you choose another folder in Settings. Deleting the app's data deletes them too.
 
 ## Safety
 
@@ -57,7 +59,7 @@ Polaris360 shows the site and the address, and downloads nothing until you accep
 
 ## Build
 
-You need Linux, Rust 1.99 or later, `aria2c`, 7-Zip (`7zz` or `7z`) and `unar`.
+You need Linux with UDisks, Rust 1.99 or later, `aria2c`, 7-Zip (`7zz` or `7z`) and, if your 7-Zip does not read RAR, `unar`. To build the Flatpak, see the first lines of [its recipe](packaging/io.github.gabialonso.polaris360.yml).
 
 ```sh
 sudo dnf install rustup gcc aria2 7zip unar && rustup-init   # Fedora

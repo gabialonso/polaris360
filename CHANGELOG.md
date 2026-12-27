@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-27
+
+### Added
+- **Flatpak** for any Linux distribution, with aria2 and 7-Zip inside. It replaces the RPM, which is no longer built. It keeps its own list of games and covers.
+
 ### Changed
 - Folders with many small files copy to USB about 30% faster: they are written in larger batches, strictly in the order they have on the drive, and read back with half the requests. The progress bar follows the drive and cancelling takes less.
 - Copying large files uses a quarter of the memory.

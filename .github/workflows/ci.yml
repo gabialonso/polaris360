@@ -14,26 +14,29 @@ jobs:
       - run: cargo test --workspace --locked
 
   # Every push builds the package; a version tag also publishes it.
-  rpm:
+  flatpak:
     runs-on: ubuntu-latest
-    container: fedora:45
     permissions:
       contents: write
+    env:
+      ID: io.github.gabialonso.polaris360
+      BUNDLE: polaris360-x86_64.flatpak
     steps:
-      # Fedora's own Rust is older than the one the project needs.
-      - run: dnf install -y git gh rustup gcc rpm-build desktop-file-utils appstream
-      - run: rustup-init -y --profile minimal && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
-      - run: cargo build --release --locked
-      - run: desktop-file-validate packaging/io.github.gabialonso.polaris360.desktop && appstreamcli validate --no-net packaging/*.metainfo.xml
-      - run: rpmbuild -bb packaging/polaris360.spec --define "root $PWD" --define "_rpmdir $PWD/target/rpm"
-      # Installing it checks that every dependency exists in Fedora.
-      - run: dnf install -y target/rpm/*/*.rpm && polaris doctor
+      - run: sudo apt-get update && sudo apt-get install -y flatpak desktop-file-utils appstream
+      - run: desktop-file-validate packaging/$ID.desktop && appstreamcli validate --no-net packaging/$ID.metainfo.xml
+      - run: |
+          sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y --noninteractive flathub org.flatpak.Builder//stable org.freedesktop.{Platform,Sdk,Sdk.Extension.rust-stable}//26.08
+      - run: sudo flatpak run org.flatpak.Builder --disable-rofiles-fuse --state-dir=target/state --repo=target/repo target/flatpak packaging/$ID.yml
+      - run: sudo flatpak build-bundle target/repo $BUNDLE $ID --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+      # Installing it checks that the bundle is complete.
+      - run: sudo flatpak install -y --noninteractive ./$BUNDLE && sudo flatpak run --command=polaris $ID doctor
       - uses: actions/upload-artifact@v4
         with:
-          name: rpm
-          path: target/rpm/*/*.rpm
+          name: flatpak
+          path: ${{ env.BUNDLE }}
       - if: startsWith(github.ref, 'refs/tags/v')
-        run: gh release create "$GITHUB_REF_NAME" target/rpm/*/*.rpm --repo "$GITHUB_REPOSITORY" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "$BUNDLE" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
