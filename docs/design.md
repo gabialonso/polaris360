@@ -8,7 +8,6 @@ A desktop app for copying games to a USB drive: paste links, pick the drive, cop
 It is plain on purpose, so that someone who has never done this can use it: a dark window, flat panels and one main action per screen. The Guide page explains the process and the symbols. It is made for mouse and keyboard, not for a gamepad.
 
 Real screens: [`screenshots`](screenshots). Icon: [`brand/icon.svg`](brand/icon.svg).
-The drawings that came before are in [`mockups/desktop-en`](mockups/desktop-en), and a brighter first version in [`mockups/desktop-v1`](mockups/desktop-v1). They also show a cover editor with zoom, which is not built.
 
 The interface is in Spanish by default, or in English (Settings → Language). This document uses English names: Queue is *Descargas*, Library is *Mis juegos*, Covers is *Carátulas*, Copy to USB is *Copiar al USB*, Settings is *Ajustes*, Guide is *Guía*.
 
