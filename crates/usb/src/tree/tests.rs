@@ -299,14 +299,16 @@ fn many_small_files_are_copied_in_batches() {
     for i in 0..count {
         dir.write(&format!("src/sub/{i}"), i.to_string().as_bytes());
     }
-    // A failure halfway leaves the finished batches and no temporary files.
-    let mut left = BATCH_FILES * 3;
-    let error = dir.copy(&mut |_| {
-        left -= 1;
-        left > 0
-    });
-    assert!(error.unwrap_err().to_string().contains("could not copy"));
-    assert_eq!(dir.parts(), 0);
+    // A failure while writing, verifying or in a later batch names the file, and leaves the
+    // finished batches and no temporary files.
+    for mut left in [1, 3, 5].map(|half| BATCH_FILES * half / 2) {
+        let error = dir.copy(&mut |_| {
+            left -= 1;
+            left > 0
+        });
+        assert!(error.unwrap_err().to_string().contains("could not copy"));
+        assert_eq!(dir.parts(), 0);
+    }
     dir.copy(&mut |_| true).unwrap();
     dir.assert_copied();
     for i in 0..count {

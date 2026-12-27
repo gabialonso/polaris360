@@ -297,8 +297,9 @@ fn write_batch(
         for (item, file) in batch.iter().zip(&files) {
             for start in (0..item.size).step_by(BLOCK as usize) {
                 let len = BLOCK.min(item.size - start);
-                flush(file, start, len)?;
-                meter.tick(len as usize, 1, false)?;
+                flush(file, start, len)
+                    .and_then(|()| meter.tick(len as usize, 1, false))
+                    .with_context(|| context(item))?;
             }
         }
         Ok(syncfs(root)?)
