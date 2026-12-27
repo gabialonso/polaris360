@@ -7,6 +7,8 @@
 - Copying large files uses a quarter of the memory.
 - Extracting many small archives no longer waits between steps.
 - An open window no longer starts two programs every second to look at the drives and the free space.
+- Drives are listed, mounted and ejected through UDisks, without `lsblk` or `udisksctl`. A USB drive that also holds LVM or RAID is no longer offered, because it may be the system disk.
+- RAR files open with the official 7-Zip when `unar` is not installed.
 
 ## [0.3.2] — 2026-12-26
 

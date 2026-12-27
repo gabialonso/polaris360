@@ -80,11 +80,15 @@ fn doctor() -> anyhow::Result<()> {
         ("unar", &["unar"], "--version"),
     ];
     let mut missing = Vec::new();
+    let mut rar = false;
     for (label, names, arg) in tools {
         let Some((name, output)) = names
             .iter()
             .find_map(|name| Some((*name, run_tool(name, arg)?)))
         else {
+            if label == "unar" && rar {
+                continue;
+            }
             say!("FALTA  {label}: no instalado o no funciona");
             missing.push(label);
             continue;
@@ -94,12 +98,10 @@ fn doctor() -> anyhow::Result<()> {
             parse_version(&output).unwrap_or("(unknown version)")
         );
         if arg == "i" {
-            let rar = if supports_rar(&output) {
-                "supports RAR"
-            } else {
-                "does not support RAR"
-            };
-            say!("         {name} {rar}; Polaris extrae archivos RAR con unar");
+            rar = supports_rar(&output);
+            if !rar {
+                say!("         {name} no abre RAR; Polaris usa unar");
+            }
         }
     }
     if !missing.is_empty() {

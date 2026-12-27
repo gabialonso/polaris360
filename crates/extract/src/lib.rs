@@ -1,4 +1,4 @@
-//! Extracts ZIP and 7z with 7-Zip and RAR with unar, always into a new folder.
+//! Extracts ZIP and 7z with 7-Zip and RAR with unar or the official 7-Zip, always into a new folder.
 
 mod volumes;
 
@@ -64,7 +64,7 @@ pub fn extract(archive: &Path, dest: &Path, password: Option<&str>) -> Result<()
     // An absolute path is never mistaken for an option.
     let archive = path::absolute(archive).context("invalid archive path")?;
     let dest = path::absolute(dest).context("invalid destination path")?;
-    let kind = volumes::kind(&archive).with_context(|| {
+    let mut kind = volumes::kind(&archive).with_context(|| {
         format!(
             "{} is not a ZIP, 7z or RAR, or is not the first part",
             archive.display()
@@ -77,6 +77,9 @@ pub fn extract(archive: &Path, dest: &Path, password: Option<&str>) -> Result<()
 
     if kind == Kind::Rar {
         volumes::check_rar(&archive)?;
+        if !on_path("lsar") {
+            kind = Kind::Seven;
+        }
     }
     let entries = match kind {
         Kind::Rar => list_rar(&archive, password)?,
@@ -146,11 +149,14 @@ pub fn free_space(dir: &Path) -> Result<u64> {
     Ok(stat.blocks_available() * stat.fragment_size())
 }
 
-/// 7-Zip is `7zz` in the official package and `7z` on Fedora.
-fn seven() -> Command {
+fn on_path(program: &str) -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let official = std::env::split_paths(&path).any(|d| d.join("7zz").is_file());
-    Command::new(if official { "7zz" } else { "7z" })
+    std::env::split_paths(&path).any(|dir| dir.join(program).is_file())
+}
+
+/// 7-Zip is `7zz` in the official package, which reads RAR, and `7z` on Fedora, which does not.
+fn seven() -> Command {
+    Command::new(if on_path("7zz") { "7zz" } else { "7z" })
 }
 
 /// unar only takes the password as an argument: it shows in `ps` while running.
@@ -242,9 +248,9 @@ fn parse_seven(listing: &str) -> Vec<Entry> {
                     .lines()
                     .find_map(|l| l.strip_prefix(name)?.strip_prefix(" = "))
             };
-            let target = field("Symbolic Link")
-                .or(field("Hard Link"))
-                .filter(|t| !t.is_empty());
+            // For RAR both are listed, one of them empty.
+            let link = |name| field(name).filter(|t| !t.is_empty());
+            let target = link("Symbolic Link").or(link("Hard Link"));
             let path = field("Path")?;
             let mode = field("Attributes").and_then(|a| a.split(' ').next_back());
             Some(Entry {
@@ -252,9 +258,9 @@ fn parse_seven(listing: &str) -> Vec<Entry> {
                 size: field("Size").and_then(|s| s.parse().ok()).unwrap_or(0),
                 encrypted: field("Encrypted") == Some("+"),
                 link: target.is_some() || mode.is_some_and(|m| m.starts_with('l')),
-                target: target.map(|t| match field("Hard Link") {
-                    Some(h) if !h.is_empty() => h.into(),
-                    _ => beside(path, t),
+                target: target.map(|t| match link("Hard Link") {
+                    Some(h) => h.into(),
+                    None => beside(path, t),
                 }),
             })
         })

@@ -281,14 +281,14 @@ fn rar_with_password() {
 #[test]
 fn bad_rar() {
     for (case, text) in [
-        ("rar-crc", "Wrong checksum"),
+        ("rar-crc", "damaged"),
         ("rar-cut", "damaged"),
         ("rar-garbage", "damaged"),
         ("rar-dotdot", "unsafe path"),
         ("rar-abs", "unsafe path"),
         ("rar-link", "unsafe link"),
         ("rar-hard", "unsafe link"),
-        ("rar4-link", "unsafe or broken link"),
+        ("rar4-link", "link"),
         ("rar-through", "link"),
         ("rar-lying", ""),
     ] {

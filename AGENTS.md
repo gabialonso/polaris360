@@ -24,7 +24,7 @@ links → download → extract → detect → convert → cover → verified cop
 |---|---|
 | `crates/resolvers` | Turns a link into files: MediaFire, Pixeldrain, Internet Archive, direct |
 | `crates/download` | Runs `aria2c` and talks to it over JSON-RPC |
-| `crates/extract` | ZIP and 7z with 7-Zip, RAR with `unar`; always into a new folder, with safety checks |
+| `crates/extract` | ZIP and 7z with 7-Zip, RAR with `unar` or the official 7-Zip; always into a new folder, with safety checks |
 | `crates/xbox` | Detects ISO, XEX, XBE, GOD, DLC; ISO → GOD or folder; own XDVDFS reader |
 | `crates/aurora` | Builds Aurora covers (`.asset`) |
 | `crates/usb` | Lists drives, mounts, ejects, verified copy |
@@ -48,7 +48,10 @@ On the drive:
 
 - `.asset` files come from `aurora-asset` and `aurora-image` (AuroraAssetEditor v2, pinned commit).
 - ISO → GOD uses `iso2god` as a library and always writes to a new folder. Directories are read with our own XDVDFS reader because the one in `iso2god` stops at empty files. Images are not trimmed until a trimmed GOD works on a console.
-- Fedora's `7z` has no RAR support, hence `unar`.
+- Linux is moving from the RPM to a Flatpak (`packaging/*.yml`) and Windows gets an `.exe`; no deb, snap or others. The RPM goes away once the Flatpak has copied to a real USB drive.
+- Drives come from UDisks over D-Bus, because a Flatpak sees neither devices nor `lsblk`.
+- RAR: `unar` if it is there, otherwise 7-Zip. The Flatpak carries the official 7-Zip, which reads RAR; Fedora's does not.
+- Flathub requires disclosing AI-generated code, and accepts neither AI-assisted manifests nor pull requests opened by an agent. An agent must not prepare or send that submission.
 - USB copy: every file is written under a temporary name, flushed, read back from the drive, compared, then renamed without replacing. Small files go in batches and in order, because syncs and seeks are what slow flash drives down. Do not trade this safety for speed.
 - The window opens before the covers are drawn. Never do slow work on the window thread.
 - Texts: write English in the code with `@tr("…")` in Slint and `t("…")` or `fill("…{}…", …)` in Rust, and add neutral Spanish (`tú`, no voseo) to `crates/ui/locales/es/LC_MESSAGES/polaris-ui.po`. A test fails if one is missing. The same English text cannot have two translations.
@@ -88,12 +91,12 @@ Not built: automatic covers, cover editor, macOS.
 | Where | Linux only | On Windows |
 |---|---|---|
 | `usb/src/tree.rs` | `syncfs`, `sync_file_range`, `renameat2`, `/proc/self/fd`, `posix_fadvise` | Write-through or `FlushFileBuffers`, unbuffered read-back, rename that fails if the target exists |
-| `usb/src/lib.rs` | `lsblk`, `udisksctl` | Volume and SetupAPI calls: only removable FAT32 volumes, never the system disk |
+| `usb/src/lib.rs` | UDisks over D-Bus | Volume and SetupAPI calls: only removable FAT32 volumes, never the system disk |
 | `extract` | Unix permissions, `statvfs`, paths as bytes | `GetDiskFreeSpaceExW`; also reject reserved names, `:` and trailing dots |
 | `core` | `/proc/thread-self`, `kill`, file modes, `XDG_DATA_HOME` | Job objects to stop child programs, `%LOCALAPPDATA%` |
 | `download` | `kill`, `/dev/urandom`, `os::unix` | Child handle, a random source such as `getrandom` |
 | `xbox/src/xdvdfs.rs`, `core/src/copy.rs` | `FileExt::read_at` | `FileExt::seek_read` (it moves the cursor) |
-| `ui` | Portal file chooser, D-Bus single window and links, `xdg-open`, `/proc` and `/sys` watch | Native dialog, named pipe or mutex, link scheme in the registry, `ShellExecute`, polling or device events |
+| `ui` | Portal file chooser, D-Bus single window and links, `xdg-open` | Native dialog, named pipe or mutex, link scheme in the registry, `ShellExecute` |
 | `cli` | `/dev/tty`, `stty` | Console API |
 | Packaging | RPM | Installer that brings `aria2c` and 7-Zip (the official one also reads RAR) |
 

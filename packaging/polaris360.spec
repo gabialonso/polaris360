@@ -22,10 +22,10 @@ USB drive, checking every file.
 %install
 cd %{root}
 install -Dpm755 -t %{buildroot}%{_bindir} target/release/polaris360 target/release/polaris
-install -Dpm644 -t %{buildroot}%{_datadir}/applications packaging/polaris360.desktop
+install -Dpm644 -t %{buildroot}%{_datadir}/applications packaging/io.github.gabialonso.polaris360.desktop
 install -Dpm644 -t %{buildroot}%{_metainfodir} packaging/io.github.gabialonso.polaris360.metainfo.xml
-install -Dpm644 docs/brand/icon.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/polaris360.svg
-install -Dpm644 docs/brand/icon-256.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/polaris360.png
+install -Dpm644 docs/brand/icon.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/io.github.gabialonso.polaris360.svg
+install -Dpm644 docs/brand/icon-256.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/io.github.gabialonso.polaris360.png
 install -Dpm644 -t %{buildroot}%{_licensedir}/%{name} LICENSE crates/xbox/LICENSE-iso2god
 install -Dpm644 assets/fonts/selawik/LICENSE* %{buildroot}%{_licensedir}/%{name}/LICENSE-selawik
 
@@ -33,6 +33,6 @@ install -Dpm644 assets/fonts/selawik/LICENSE* %{buildroot}%{_licensedir}/%{name}
 %license %{_licensedir}/%{name}
 %{_bindir}/polaris360
 %{_bindir}/polaris
-%{_datadir}/applications/polaris360.desktop
+%{_datadir}/applications/io.github.gabialonso.polaris360.desktop
 %{_metainfodir}/io.github.gabialonso.polaris360.metainfo.xml
-%{_datadir}/icons/hicolor/*/apps/polaris360.*
+%{_datadir}/icons/hicolor/*/apps/io.github.gabialonso.polaris360.*

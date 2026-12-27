@@ -1,20 +1,80 @@
 use super::*;
-use serde_json::json;
 
-/// A disk with the given children; each case changes what it needs.
-fn disk(tran: &str, rm: bool, children: Value) -> Vec<Drive> {
-    let json = json!({"blockdevices": [{
-        "path": "/dev/sdb", "type": "disk", "tran": tran, "rm": rm, "ro": false,
-        "size": 1000, "fstype": null, "mountpoints": [], "children": children,
-    }]});
-    parse(json.to_string().as_bytes()).unwrap()
+const DISK: &str = "/org/freedesktop/UDisks2/drives/Stick";
+
+/// One of the partitions of a disk; each case changes what it needs.
+struct Part {
+    usage: &'static str,
+    kind: &'static str,
+    version: &'static str,
+    mounts: &'static [&'static str],
+    /// The locked partition it is on, instead of being on the disk itself.
+    inside: Option<usize>,
 }
 
-fn part(fstype: &str, fsver: &str, mounts: Value) -> Value {
-    json!({
-        "path": "/dev/sdb1", "type": "part", "tran": null, "rm": true, "ro": false, "size": 900,
-        "fstype": fstype, "fsver": fsver, "fsavail": 500, "label": "GAMES", "mountpoints": mounts,
-    })
+const FAT: Part = Part {
+    usage: "filesystem",
+    kind: "vfat",
+    version: "FAT32",
+    mounts: &[],
+    inside: None,
+};
+
+fn object(path: &str) -> OwnedObjectPath {
+    ObjectPath::try_from(path).unwrap().into()
+}
+
+fn bytes(path: &str) -> Vec<u8> {
+    [path.as_bytes(), b"\0"].concat()
+}
+
+fn properties<const N: usize>(list: [(&str, Value); N]) -> HashMap<String, OwnedValue> {
+    list.into_iter()
+        .map(|(name, value)| (name.into(), value.try_into().unwrap()))
+        .collect()
+}
+
+fn disk(bus: &str, media: bool, parts: &[Part]) -> Vec<Found> {
+    let block = |i| format!("/org/freedesktop/UDisks2/block_devices/sdb{i}");
+    let drive = properties([
+        ("ConnectionBus", bus.into()),
+        ("MediaRemovable", media.into()),
+    ]);
+    let mut objects = Objects::from([(
+        object(DISK),
+        HashMap::from([("org.freedesktop.UDisks2.Drive".into(), drive)]),
+    )]);
+    for (i, part) in parts.iter().enumerate() {
+        let on = |yes: bool, path: &str| Value::from(object(if yes { path } else { "/" }));
+        let below = part.inside.map(block).unwrap_or_default();
+        let mounts: Vec<_> = part.mounts.iter().map(|m| bytes(m)).collect();
+        let mut interfaces = HashMap::from([
+            (
+                "org.freedesktop.UDisks2.Block".into(),
+                properties([
+                    ("Device", bytes(&format!("/dev/sdb{i}")).into()),
+                    ("DeviceNumber", 2065u64.into()),
+                    ("Drive", on(part.inside.is_none(), DISK)),
+                    ("CryptoBackingDevice", on(part.inside.is_some(), &below)),
+                    ("IdUsage", part.usage.into()),
+                    ("IdType", part.kind.into()),
+                    ("IdVersion", part.version.into()),
+                    ("IdLabel", "GAMES".into()),
+                    ("Size", 900u64.into()),
+                    ("ReadOnly", false.into()),
+                ]),
+            ),
+            (
+                "org.freedesktop.UDisks2.Filesystem".into(),
+                properties([("MountPoints", mounts.into())]),
+            ),
+        ]);
+        if part.inside.is_none() {
+            interfaces.insert("org.freedesktop.UDisks2.Partition".into(), HashMap::new());
+        }
+        objects.insert(object(&block(i)), interfaces);
+    }
+    parse(&objects)
 }
 
 fn ghost() -> Drive {
@@ -30,69 +90,86 @@ fn ghost() -> Drive {
 }
 
 #[test]
-fn real_lsblk_output() {
-    // Real lsblk layout with made-up labels and sizes: unmounted USB, zram and a system NVMe.
-    let drives = parse(include_bytes!("lsblk.json")).unwrap();
-    assert_eq!(
-        drives,
-        [Drive {
-            device: "/dev/sda1".into(),
+fn usb_and_memory_cards_are_listed() {
+    const MOUNTED: Part = Part {
+        mounts: &["/run/media/user/MY GAMES"],
+        ..FAT
+    };
+    for (bus, media) in [("usb", false), ("sdio", true)] {
+        let found = disk(bus, media, &[MOUNTED]);
+        assert_eq!(found.len(), 1);
+        let drive = Drive {
+            device: "/dev/sdb0".into(),
             label: Some("GAMES".into()),
-            mount: None,
+            mount: Some("/run/media/user/MY GAMES".into()),
             fs: "FAT32".into(),
-            size: 16007561216,
+            size: 900,
             free: None,
             read_only: false,
-        }]
-    );
-}
-
-#[test]
-fn mounted_usb() {
-    // A USB hard disk is not reported as removable.
-    for rm in [true, false] {
-        let mounts = json!([null, "/run/media/user/MY GAMES"]);
-        let drives = disk("usb", rm, json!([part("vfat", "FAT32", mounts)]));
-        assert_eq!(drives.len(), 1);
-        let mount = drives[0].mount.as_deref();
-        assert_eq!(mount, Some(Path::new("/run/media/user/MY GAMES")));
-        assert_eq!(drives[0].free, Some(500));
+        };
+        assert_eq!(found[0].drive, drive);
+        assert_eq!(found[0].number, 2065);
+        assert_eq!(found[0].disk.as_str(), DISK);
     }
+    assert_eq!(disk("usb", false, &[FAT])[0].drive.mount, None);
 }
 
 #[test]
 fn fat_version_is_visible() {
-    let fs = |fstype, fsver| {
-        disk("usb", true, json!([part(fstype, fsver, json!([]))]))[0]
-            .fs
-            .clone()
+    let fs = |kind, version| {
+        let part = Part {
+            kind,
+            version,
+            ..FAT
+        };
+        disk("usb", false, &[part])[0].drive.fs.clone()
     };
     assert_eq!(fs("vfat", "FAT16"), "FAT16");
     assert_eq!(fs("ext4", "1.0"), "ext4");
+    assert_eq!(fs("", ""), "");
 }
 
 #[test]
 fn system_disk_on_usb_is_never_listed() {
-    for mount in SYSTEM {
-        let system = part("ext4", "1.0", json!([mount]));
-        let other = part("vfat", "FAT32", json!([]));
-        assert_eq!(disk("usb", true, json!([other, system])), []);
+    let hidden = |parts: &[Part]| disk("usb", true, parts).is_empty();
+    for mounts in [&["/"], &["/boot"], &["/boot/efi"], &["/home"], &["/var"]] {
+        assert!(hidden(&[FAT, Part { mounts, ..FAT }]));
     }
-    let swap = part("swap", "1", json!([]));
-    assert_eq!(disk("usb", true, json!([swap])), []);
+    let swap = Part {
+        usage: "other",
+        kind: "swap",
+        ..FAT
+    };
+    assert!(hidden(&[FAT, swap]));
+    let lvm = || Part {
+        usage: "raid",
+        kind: "LVM2_member",
+        ..FAT
+    };
+    assert!(hidden(&[FAT, lvm()]));
 
-    let mut luks = part("crypto_LUKS", "2", json!([]));
-    luks["children"] = json!([{"type": "crypt", "fstype": "btrfs", "mountpoints": ["/home", "/"]}]);
-    assert_eq!(disk("usb", true, json!([luks])), []);
+    let luks = || Part {
+        usage: "crypto",
+        kind: "crypto_LUKS",
+        ..FAT
+    };
+    let root = Part {
+        kind: "btrfs",
+        mounts: &["/home", "/"],
+        inside: Some(1),
+        ..FAT
+    };
+    assert!(hidden(&[FAT, luks(), root]));
+    let inside = Some(1);
+    assert!(hidden(&[FAT, luks(), Part { inside, ..lvm() }]));
+    // Another locked partition does not hide the games.
+    assert_eq!(disk("usb", true, &[FAT, luks()]).len(), 2);
 }
 
 #[test]
 fn internal_or_unpartitioned_disks_are_not_listed() {
-    let data = || json!([part("vfat", "FAT32", json!(["/mnt/data"]))]);
-    assert_eq!(disk("nvme", false, data()), []);
-    assert_eq!(disk("sata", false, data()), []);
-    assert_eq!(disk("usb", true, Value::Null), []);
-    assert!(parse(b"{}").is_err());
+    assert!(disk("", false, &[FAT]).is_empty());
+    assert!(disk("usb", true, &[]).is_empty());
 }
 
 #[test]
@@ -102,22 +179,6 @@ fn a_drive_that_is_gone_is_rejected() {
     let problems = check(&src, &ghost(), dest).unwrap();
     assert!(problems[0].contains("no longer connected"), "{problems:?}");
     assert!(copy(&src, &ghost(), dest, &mut |_| true).is_err());
+    assert!(mount(&ghost()).is_err());
     assert!(eject(&ghost()).is_err());
-}
-
-#[test]
-fn eject_command_lines() {
-    let lines = |drive: &Drive| -> Vec<String> {
-        let commands = eject_commands(drive);
-        commands
-            .iter()
-            .map(|c| format!("{c:?}").replace('"', ""))
-            .collect()
-    };
-    let mut drive = ghost();
-    let power_off = "udisksctl power-off --no-user-interaction -b /dev/polaris-missing";
-    let unmount = "udisksctl unmount --no-user-interaction -b /dev/polaris-missing";
-    assert_eq!(lines(&drive), [unmount, power_off]);
-    drive.mount = None;
-    assert_eq!(lines(&drive), [power_off]);
 }

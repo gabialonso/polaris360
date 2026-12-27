@@ -1,0 +1,70 @@
+# Builds the Flatpak. From the root of the repository:
+#   flatpak run org.flatpak.Builder --user --install --force-clean --state-dir=target/flatpak-state target/flatpak packaging/io.github.gabialonso.polaris360.yml
+id: io.github.gabialonso.polaris360
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: polaris360
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Where desktops mount drives. UDisks lists, mounts and ejects them.
+  - --filesystem=/run/media
+  - --filesystem=/media
+  - --filesystem=/mnt
+  - --system-talk-name=org.freedesktop.UDisks2
+modules:
+  - name: aria2
+    config-opts:
+      - --without-gnutls
+      - --with-openssl
+      - --disable-bittorrent
+      - --disable-metalink
+      - --with-ca-bundle=/etc/ssl/certs/ca-certificates.crt
+    cleanup:
+      - /share
+    sources:
+      - type: archive
+        url: https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz
+        sha256: 60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b
+
+  # The official one reads RAR, so unar is not needed.
+  - name: 7zip
+    buildsystem: simple
+    build-commands:
+      - make -j$FLATPAK_BUILDER_N_JOBS -C CPP/7zip/Bundles/Alone2 -f makefile.gcc CFLAGS_WARN_WALL=
+      - install -Dm755 -t /app/bin CPP/7zip/Bundles/Alone2/_o/7zz
+      - install -Dm644 -t /app/share/licenses/7zip DOC/License.txt DOC/unRarLicense.txt
+    sources:
+      - type: archive
+        url: https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz
+        sha256: a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4
+        strip-components: 0
+
+  - name: polaris360
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      build-args:
+        # Cargo downloads the crates; Cargo.lock holds their checksums.
+        - --share=network
+    build-commands:
+      - cargo build --release --locked
+      - install -Dm755 -t /app/bin target/release/polaris360 target/release/polaris
+      - install -Dm644 -t /app/share/applications packaging/$FLATPAK_ID.desktop
+      - install -Dm644 -t /app/share/metainfo packaging/$FLATPAK_ID.metainfo.xml
+      - install -Dm644 docs/brand/icon.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg
+      - install -Dm644 docs/brand/icon-256.png /app/share/icons/hicolor/256x256/apps/$FLATPAK_ID.png
+      - install -Dm644 -t /app/share/licenses/polaris360 LICENSE crates/xbox/LICENSE-iso2god
+      - install -Dm644 assets/fonts/selawik/LICENSE* /app/share/licenses/polaris360/LICENSE-selawik
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - .git

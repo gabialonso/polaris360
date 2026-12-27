@@ -3708,8 +3708,9 @@ version = "0.3.2"
 dependencies = [
  "anyhow",
  "nix 0.32.0",
- "serde_json",
+ "serde",
  "sha1",
+ "zbus",
 ]
 
 [[package]]

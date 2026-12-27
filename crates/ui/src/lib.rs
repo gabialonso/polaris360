@@ -25,7 +25,7 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     let backend = i_slint_backend_winit::Backend::new()?;
     slint::platform::set_platform(Box::new(backend))
         .map_err(slint::PlatformError::SetPlatformError)?;
-    slint::set_xdg_app_id("polaris360")?;
+    slint::set_xdg_app_id("io.github.gabialonso.polaris360")?;
     let app = App::new()?;
     i18n::select("es").map_err(|err| slint::PlatformError::Other(err.to_string()))?;
     Theme::get(&app).set_reduce_motion(system_reduces_motion());
