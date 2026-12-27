@@ -23,7 +23,7 @@ Polaris360 prepares your own games for a modded Xbox 360 with the Aurora dashboa
 
 The window is in Spanish or English and has a built-in guide (F1).
 
-> **Early development.** The process is covered by tests and has copied to a real USB drive. Results on the console are not documented yet.
+> **Early development.** The process is covered by tests and has copied to a real USB drive.
 
 | Copy to USB | Guide |
 |---|---|
