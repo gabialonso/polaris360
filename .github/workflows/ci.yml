@@ -23,12 +23,12 @@ jobs:
       BUNDLE: polaris360-x86_64.flatpak
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y flatpak desktop-file-utils appstream
+      - run: sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder desktop-file-utils appstream appstream-compose
       - run: desktop-file-validate packaging/$ID.desktop && appstreamcli validate --no-net packaging/$ID.metainfo.xml
       - run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive flathub org.flatpak.Builder//stable org.freedesktop.{Platform,Sdk,Sdk.Extension.rust-stable}//26.08
-      - run: flatpak run org.flatpak.Builder --user --disable-rofiles-fuse --state-dir=target/state --repo=target/repo target/flatpak packaging/$ID.yml
+          flatpak install --user -y --noninteractive flathub org.freedesktop.{Platform,Sdk,Sdk.Extension.rust-stable}//26.08
+      - run: flatpak-builder --user --disable-rofiles-fuse --state-dir=target/state --repo=target/repo target/flatpak packaging/$ID.yml
       - run: flatpak build-bundle target/repo $BUNDLE $ID --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
       # Installing it checks that the bundle is complete.
       - run: flatpak install --user -y --noninteractive ./$BUNDLE && flatpak run --command=polaris $ID doctor
