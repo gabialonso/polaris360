@@ -1,6 +1,6 @@
 # Polaris360: guide for AI agents and contributors
 
-Read this first. It holds what the code alone does not tell you. [README.md](README.md) is for users, [docs/design.md](docs/design.md) for the interface, [CHANGELOG.md](CHANGELOG.md) for history.
+Read this first. It holds what the code alone does not tell you. [README.md](README.md) is for users, [docs/design.md](docs/design.md) for the interface, [CHANGELOG.md](CHANGELOG.md) for history. [HANDOFF.md](HANDOFF.md) says where the work stands and what comes next.
 
 Polaris360 is a Rust desktop app that prepares the user's own Xbox 360 games for a modded console with the Aurora dashboard:
 links → download → extract → detect → convert → cover → verified copy to a FAT32 USB drive.
