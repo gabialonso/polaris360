@@ -149,12 +149,21 @@ fn open_root(drive: &Drive) -> Result<File> {
 /// A file already there with the same size is not reported: `copy` compares the contents before
 /// writing anything, skips it if they match and fails if they differ.
 pub fn check(src: &Path, drive: &Drive, dest: &Path) -> Result<Vec<String>> {
+    Ok(prepare(src, drive, dest)?.2)
+}
+
+fn prepare(
+    src: &Path,
+    drive: &Drive,
+    dest: &Path,
+) -> Result<(Vec<tree::Item>, Result<File>, Vec<String>)> {
     let (items, mut problems) = tree::scan(src, dest)?;
-    match open_root(drive) {
-        Ok(root) => problems.extend(tree::check(&items, &root)?),
+    let root = open_root(drive);
+    match &root {
+        Ok(root) => problems.extend(tree::check(&items, root)?),
         Err(e) => problems.push(format!("{e:#}")),
     }
-    Ok(problems)
+    Ok((items, root, problems))
 }
 
 /// Copies the contents of `src` (or the file `src`) as `dest`, never overwriting anything.
@@ -166,11 +175,9 @@ pub fn copy(
     dest: &Path,
     progress: &mut dyn FnMut(Progress) -> bool,
 ) -> Result<()> {
-    let problems = check(src, drive, dest)?;
+    let (items, root, problems) = prepare(src, drive, dest)?;
     ensure!(problems.is_empty(), "cannot copy: {}", problems.join("; "));
-    let root = open_root(drive)?;
-    let (items, _) = tree::scan(src, dest)?;
-    tree::copy(&items, &root, progress).map_err(|e| {
+    tree::copy(&items, &root?, progress).map_err(|e| {
         if open_root(drive).is_ok() {
             return e;
         }

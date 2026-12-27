@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+- Folders with many small files copy to USB about 30% faster: they are written in larger batches, strictly in the order they have on the drive, and read back with half the requests. The progress bar follows the drive and cancelling takes less.
+- Copying large files uses a quarter of the memory.
+- Extracting many small archives no longer waits between steps.
+- An open window no longer starts two programs every second to look at the drives and the free space.
+
 ## [0.3.2] — 2026-12-26
 
 ### Fixed

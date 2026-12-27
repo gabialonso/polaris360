@@ -16,8 +16,6 @@ anyhow.workspace = true
 image = { workspace = true, features = ["webp"] }
 # winit covers Wayland and X11; FemtoVG draws on the GPU with plain OpenGL and builds without Skia.
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
-# Wayland + X11 backends so the window opens on any desktop (Wayland native or XWayland).
-winit = { workspace = true }
 # Slint's winit backend, needed to create the Wayland/X11 window at runtime.
 i-slint-backend-winit = { version = "1.19.1", default-features = false, features = ["renderer-femtovg", "wayland", "x11"] }
 polaris-core = { path = "../core" }

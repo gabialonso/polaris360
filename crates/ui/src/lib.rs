@@ -21,10 +21,7 @@ slint::include_modules!();
 /// Builds the main window. When `demo` is `None` the core is connected and the
 /// window shows the real queue; `demo` is the number of sample rows otherwise.
 pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
-    // Select the winit windowing backend explicitly so the window opens on
-    // Wayland (native) or X11 (via XWayland). Without this, Slint with
-    // `default-features = false` does not auto-select any platform backend.
-    // This must happen before any other Slint call that touches the platform.
+    // With `default-features = false` Slint picks no backend by itself. Before any other call to it.
     let backend = i_slint_backend_winit::Backend::new()?;
     slint::platform::set_platform(Box::new(backend))
         .map_err(slint::PlatformError::SetPlatformError)?;

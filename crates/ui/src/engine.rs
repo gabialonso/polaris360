@@ -369,8 +369,22 @@ impl Engine {
 /// Watches the drives and measures the games, which is too slow for the window.
 fn watch(queue: &Queue, live: &Shared) {
     let mut seen = None;
+    let (mut drives, mut devices, mut asks) = (Vec::new(), None, 0);
     loop {
-        let drives = polaris_usb::drives().unwrap_or_default();
+        // Listing the drives starts a program: only after something is plugged in, mounted or
+        // formatted, and a few times, because udev takes a moment to describe it.
+        let read = |path| fs::read_to_string(path).unwrap_or_default();
+        let new = ["/sys/kernel/uevent_seqnum", "/proc/self/mountinfo"].map(read);
+        if devices.as_ref() != Some(&new) {
+            (devices, asks) = (Some(new), 5);
+        }
+        if asks > 0 {
+            asks -= 1;
+            drives = polaris_usb::drives().unwrap_or_default();
+        }
+        for drive in &mut drives {
+            drive.free = drive.mount.as_deref().and_then(free_space);
+        }
         let groups = queue.groups().unwrap_or_default();
         let (chosen, changes) = {
             let live = lock(live);
@@ -413,13 +427,17 @@ fn watch(queue: &Queue, live: &Shared) {
         let disk_free = folder
             .ancestors()
             .find(|dir| dir.exists())
-            .and_then(polaris_core::free_space);
+            .and_then(free_space);
         let mut shared = lock(live);
-        shared.drives = drives;
+        shared.drives.clone_from(&drives);
         shared.disk_free = disk_free;
         drop(shared);
         thread::sleep(Duration::from_secs(1));
     }
+}
+
+fn free_space(dir: &Path) -> Option<u64> {
+    polaris_core::free_space(dir).ok()
 }
 
 fn size(path: &Path) -> u64 {

@@ -3,7 +3,6 @@ use std::{
     env, fs, mem,
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::Command,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -22,7 +21,7 @@ mod copy;
 mod groups;
 pub use copy::{cover_destination, destinations, is_on};
 pub use groups::{Game, Group, detect, extract};
-pub use polaris_extract::ExtractError;
+pub use polaris_extract::{ExtractError, free_space};
 
 /// Simultaneous downloads unless the `downloads` setting says otherwise.
 const DOWNLOADS: usize = 2;
@@ -281,22 +280,6 @@ fn group_name(name: &str) -> &str {
     } else {
         &name[..base.len()]
     }
-}
-
-/// Bytes free where `dir` is.
-pub fn free_space(dir: &Path) -> Option<u64> {
-    let out = Command::new("df")
-        .args(["--output=avail", "-B1", "--"])
-        .arg(dir)
-        .output()
-        .ok()?;
-    str::from_utf8(&out.stdout)
-        .ok()?
-        .lines()
-        .nth(1)?
-        .trim()
-        .parse()
-        .ok()
 }
 
 pub struct Queue {
@@ -834,7 +817,7 @@ impl Queue {
             "UPDATE files SET size = ?2, sha256 = ?3, sha1 = ?4, version = ?5 WHERE id = ?1",
             params![file.id, file.size, file.sha256, file.sha1, file.version],
         )?;
-        if let Some(free) = free_space(&file.dir) {
+        if let Ok(free) = free_space(&file.dir) {
             let reserved: u64 = active.iter().map(|other| other.file.missing()).sum();
             let missing = file.missing();
             ensure!(

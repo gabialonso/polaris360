@@ -10,10 +10,12 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{self, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use nix::sys::statvfs::statvfs;
 use serde_json::Value;
 use volumes::Kind;
 
@@ -137,17 +139,11 @@ fn check_space(needed: u64, free: u64) -> Result<()> {
     Ok(())
 }
 
-fn free_space(dir: &Path) -> Result<u64> {
-    let out = Command::new("df")
-        .args(["--output=avail", "-B1", "--"])
-        .arg(dir)
-        .output()
-        .context("could not run df")?;
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .nth(1)
-        .and_then(|l| l.trim().parse().ok())
-        .with_context(|| format!("could not read the free space in {}", dir.display()))
+/// Bytes free where `dir` is.
+pub fn free_space(dir: &Path) -> Result<u64> {
+    let stat = statvfs(dir)
+        .with_context(|| format!("could not read the free space in {}", dir.display()))?;
+    Ok(stat.blocks_available() * stat.fragment_size())
 }
 
 /// 7-Zip is `7zz` in the official package and `7z` on Fedora.
@@ -186,17 +182,16 @@ fn run(mut cmd: Command, stdin: Option<&str>, guard: Option<(&Path, u64)>) -> Re
         let _ = writeln!(pipe, "{text}");
     }
     let (out, err) = (child.stdout.take(), child.stderr.take());
+    // Closed when the program ends its output, that is, when it exits.
+    let (running, ended) = mpsc::channel::<()>();
     thread::scope(|s| {
-        let out = s.spawn(|| read_all(out));
+        let out = s.spawn(move || {
+            let _running = running;
+            read_all(out)
+        });
         let err = s.spawn(|| read_all(err));
-        let mut checked = Instant::now();
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if let Some((dir, limit)) = guard
-                && checked.elapsed() > Duration::from_millis(300)
-            {
+        while ended.recv_timeout(Duration::from_millis(300)) == Err(RecvTimeoutError::Timeout) {
+            if let Some((dir, limit)) = guard {
                 // Files can vanish during extraction: the next pass tries again.
                 let written: u64 = walk(dir)
                     .unwrap_or_default()
@@ -208,12 +203,10 @@ fn run(mut cmd: Command, stdin: Option<&str>, guard: Option<(&Path, u64)>) -> Re
                     child.wait()?;
                     bail!("extraction aborted: it writes more than the archive declares");
                 }
-                checked = Instant::now();
             }
-            thread::sleep(Duration::from_millis(20));
-        };
+        }
         Ok(Output {
-            status,
+            status: child.wait()?,
             stdout: out.join().unwrap_or_default(),
             stderr: err.join().unwrap_or_default(),
         })
@@ -484,6 +477,7 @@ fn check_tree(root: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     fn entry(path: &str, link: bool, target: Option<&str>) -> Entry {
         Entry {

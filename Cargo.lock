@@ -3669,6 +3669,7 @@ name = "polaris-extract"
 version = "0.3.2"
 dependencies = [
  "anyhow",
+ "nix 0.32.0",
  "serde_json",
 ]
 
@@ -3698,7 +3699,6 @@ dependencies = [
  "slint",
  "slint-build",
  "url",
- "winit",
  "zbus",
 ]
 

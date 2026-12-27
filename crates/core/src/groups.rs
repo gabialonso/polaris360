@@ -9,7 +9,7 @@ use std::{
     sync::{
         PoisonError,
         atomic::{AtomicBool, Ordering},
-        mpsc,
+        mpsc::{self, RecvTimeoutError},
     },
     thread,
     time::Duration,
@@ -124,7 +124,9 @@ pub fn extract(
             polaris_extract::extract(archive, dest, password)
         });
         let task = receiver.recv();
-        while !work.is_finished() {
+        // The other end closes when the extraction is over.
+        while let Err(RecvTimeoutError::Timeout) = receiver.recv_timeout(Duration::from_millis(50))
+        {
             if let (true, Ok(Ok(task))) = (stop.load(Ordering::Relaxed), &task) {
                 // Without its 7-Zip or unar, `extract` fails and deletes its temporary folder.
                 let children = fs::read_to_string(task.join("children")).unwrap_or_default();
@@ -135,7 +137,6 @@ pub fn extract(
                         .status();
                 }
             }
-            thread::sleep(Duration::from_millis(50));
         }
         work.join()
             .unwrap_or_else(|_| Err(anyhow!("the extraction crashed").into()))
@@ -427,7 +428,7 @@ impl Queue {
                     return Err(anyhow!("interrupted").into());
                 }
                 let size = fs::metadata(&iso.path).map_err(anyhow::Error::from)?.len();
-                if crate::free_space(&group.dir).is_some_and(|free| free < size) {
+                if crate::free_space(&group.dir).is_ok_and(|free| free < size) {
                     return Err(anyhow!("not enough space: converting needs {size} bytes").into());
                 }
                 let partial = group.dir.join(CONVERTING);

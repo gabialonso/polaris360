@@ -1,6 +1,6 @@
 //! Walks, checks and copies a tree into a folder that is already open.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
@@ -18,10 +18,10 @@ use sha1::{Digest, Sha1};
 
 use crate::Progress;
 
-const BLOCK: u64 = 8 << 20;
+const BLOCK: u64 = 2 << 20;
 /// Small files are written together up to these limits.
 const BATCH_BYTES: u64 = 64 << 20;
-const BATCH_FILES: usize = 256;
+const BATCH_FILES: usize = 768;
 type Hash = sha1::digest::Output<Sha1>;
 /// Limit of FATX, the console's file system.
 const MAX_NAME: usize = 42;
@@ -135,6 +135,10 @@ pub fn check(items: &[Item], root: &File) -> Result<Vec<String>> {
 fn check_with(items: &[Item], root: &Path, free: u64, cluster: u64) -> Result<Vec<String>> {
     let mut problems = Vec::new();
     let mut needed = 0;
+    let mut inside = HashMap::<_, u64>::new();
+    for item in items {
+        *inside.entry(item.to.parent()).or_default() += 1;
+    }
     for item in items {
         let to = item.to.display();
         match root.join(&item.to).symlink_metadata() {
@@ -145,8 +149,8 @@ fn check_with(items: &[Item], root: &Path, free: u64, cluster: u64) -> Result<Ve
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
                 let size = if item.dir {
                     // Up to 5 entries of 32 bytes per 42-character name, plus `.` and `..`.
-                    let inside = items.iter().filter(|i| i.to.parent() == Some(&item.to));
-                    (inside.count() as u64 * 5 + 2) * 32
+                    let inside = inside.get(&Some(&*item.to)).unwrap_or(&0);
+                    (inside * 5 + 2) * 32
                 } else {
                     item.size
                 };
@@ -242,11 +246,8 @@ pub fn copy(items: &[Item], root: &File, progress: &mut dyn FnMut(Progress) -> b
         copy_batch(batch, root, &base, &mut meter)?;
         files = rest;
     }
-    for item in items.iter().filter(|i| i.dir) {
-        File::open(base.join(&item.to))
-            .and_then(|d| d.sync_all())
-            .with_context(|| format!("could not sync {}", item.to.display()))?;
-    }
+    syncfs(root).context("could not sync the drive")?;
+    // `syncfs` does not empty the drive's own cache; this does.
     root.sync_all().context("could not sync the root folder")
 }
 
@@ -280,21 +281,42 @@ fn write_batch(
     meter: &mut Meter,
 ) -> Result<()> {
     let context = |item: &Item| format!("could not copy {}", item.to.display());
-    let mut written = Vec::new();
-    for (item, part) in batch.iter().zip(parts) {
-        written.push(write(item, part, meter).with_context(|| context(item))?);
-    }
-    let (files, hashes): (Vec<_>, Vec<_>) = written.into_iter().unzip();
-    match files.as_slice() {
-        [file] => file.sync_all()?,
-        _ => syncfs(root)?,
-    }
+    let (mut files, mut hashes) = (Vec::new(), Vec::new());
+    let mut fill = || {
+        for (item, part) in batch.iter().zip(parts) {
+            let meter = (batch.len() == 1).then_some(&mut *meter);
+            let (file, hash) = write(item, part, meter).with_context(|| context(item))?;
+            files.push(file);
+            hashes.push(hash);
+        }
+        if let [file] = files.as_slice() {
+            return Ok(file.sync_all()?);
+        }
+        // Only now that every file has its place on the drive, and strictly in order: jumping back
+        // and forth is what slows a flash drive down the most.
+        for (item, file) in batch.iter().zip(&files) {
+            for start in (0..item.size).step_by(BLOCK as usize) {
+                let len = BLOCK.min(item.size - start);
+                flush(file, start, len)?;
+                meter.tick(len as usize, 1, false)?;
+            }
+        }
+        Ok(syncfs(root)?)
+    };
+    let filled: Result<()> = fill();
     // The wait for each file is spent at the same time.
     thread::scope(|scope| {
         for file in files {
-            scope.spawn(move || drop(file));
+            let failed = filled.is_err();
+            scope.spawn(move || {
+                if failed {
+                    // Closing would first write what is still in memory.
+                    let _ = file.set_len(0);
+                }
+            });
         }
     });
+    filled?;
     for ((item, part), hash) in batch.iter().zip(parts).zip(hashes) {
         verify(part, hash, meter)
             .and_then(|()| {
@@ -308,7 +330,9 @@ fn write_batch(
 }
 
 /// Reads and writes at the same time, so that neither disk waits for the other.
-fn write(item: &Item, part: &Path, meter: &mut Meter) -> Result<(File, Hash)> {
+///
+/// Without a `meter` the data may stay in memory, for the caller to flush.
+fn write(item: &Item, part: &Path, mut meter: Option<&mut Meter>) -> Result<(File, Hash)> {
     let mut src = File::open(&item.from)?;
     let mut out = File::create_new(part)?;
     let mut size = 0;
@@ -317,7 +341,7 @@ fn write(item: &Item, part: &Path, meter: &mut Meter) -> Result<(File, Hash)> {
         let reader = scope.spawn(move || {
             let mut hash = Sha1::new();
             loop {
-                let mut buf = Vec::new();
+                let mut buf = Vec::with_capacity(item.size.min(BLOCK) as usize);
                 let read = read(&mut src, &mut buf);
                 if matches!(read, Ok(false)) {
                     break;
@@ -336,11 +360,11 @@ fn write(item: &Item, part: &Path, meter: &mut Meter) -> Result<(File, Hash)> {
             size += block.len() as u64;
             ensure!(size <= item.size, "the source changed during the copy");
             out.write_all(&block)?;
-            if item.size > BLOCK {
+            if let Some(meter) = &mut meter {
                 // Without this we would measure the speed of the cache.
                 flush(&out, start, block.len() as u64)?;
+                meter.tick(block.len(), 1, false)?;
             }
-            meter.tick(block.len(), 1, false)?;
         }
         Ok::<_, anyhow::Error>(reader.join().expect("hashing does not panic"))
     })?;
@@ -388,6 +412,13 @@ fn verify(part: &Path, expected: Hash, meter: &mut Meter) -> Result<()> {
 /// not reach the drive's internal cache.
 fn uncached(file: File) -> Result<File> {
     fadvise(&file, 0, 0, PosixFadviseAdvice::POSIX_FADV_DONTNEED)?;
+    // Without this, a small file takes two trips to the drive instead of one.
+    fadvise(
+        &file,
+        0,
+        BLOCK as i64,
+        PosixFadviseAdvice::POSIX_FADV_WILLNEED,
+    )?;
     Ok(file)
 }
 
