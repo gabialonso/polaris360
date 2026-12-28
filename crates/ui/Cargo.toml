@@ -22,12 +22,16 @@ polaris-core = { path = "../core" }
 polaris-resolvers = { path = "../resolvers" }
 polaris-usb = { path = "../usb" }
 polaris-aurora = { path = "../aurora" }
+url = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Never called: loads fontconfig at run time, so its development package is not needed to build.
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
-url = "2"
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(windows)'.dependencies]
+# Slint falls back to it where there is no OpenGL 2, as in virtual machines and remote sessions.
+i-slint-backend-winit = { version = "1.19.1", default-features = false, features = ["renderer-software"] }
 
 [build-dependencies]
 slint-build = "1.19.1"

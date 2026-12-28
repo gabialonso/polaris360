@@ -1,3 +1,6 @@
+// Without this, Windows opens a console behind the window.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use slint::ComponentHandle;
 
 fn main() -> anyhow::Result<()> {

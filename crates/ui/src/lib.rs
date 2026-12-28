@@ -255,7 +255,12 @@ fn connect(
 }
 
 fn open(folder: &std::path::Path) -> std::io::Result<()> {
-    std::process::Command::new("xdg-open")
+    let opener = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener)
         .arg(folder)
         .spawn()
         .map(drop)

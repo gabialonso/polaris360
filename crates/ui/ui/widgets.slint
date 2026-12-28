@@ -267,6 +267,8 @@ export component Tick inherits Rectangle {
 export component Field inherits Rectangle {
     in property <image> icon;
     in property <string> placeholder;
+    /// For programs that operate the window, such as the UI tests; it does not depend on the language.
+    in property <string> automation-id;
     in property <string> tip;
     in-out property <string> text <=> input.text;
     out property <bool> focused: input.has-focus;
@@ -307,6 +309,11 @@ export component Field inherits Rectangle {
         selection-background-color: Theme.accent;
         selection-foreground-color: Theme.on-accent;
         accessible-label: root.placeholder;
+        accessible-id: root.automation-id;
+        accessible-action-set-value(value) => {
+            self.text = value;
+            root.edited(value);
+        }
         edited => { root.edited(self.text); }
         accepted => { root.accepted(); }
         key-pressed(event) => {

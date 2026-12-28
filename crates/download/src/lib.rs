@@ -76,6 +76,7 @@ impl Aria2 {
         let secret = random_hex()?;
         let conf_dir = std::env::temp_dir().join(format!("polaris-aria2-{}", random_hex()?));
         // On Windows the temporary folder already belongs to the user alone.
+        #[cfg_attr(windows, expect(unused_mut))]
         let mut dir = DirBuilder::new();
         let mut file = OpenOptions::new();
         #[cfg(unix)]

@@ -13,13 +13,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
-  # Only the crates that already work on Windows; add each one as it is ported.
   windows:
     runs-on: windows-latest
     env:
-      CRATES: >-
-        -p polaris-xbox -p polaris-aurora -p polaris-resolvers
-        -p polaris-extract -p polaris-download -p polaris-core -p polaris-cli
       ARIA2: aria2-1.37.0-win-64bit-build1
     defaults:
       run:
@@ -33,8 +29,8 @@ jobs:
           7z x "$ARIA2.zip" "-o$(cygpath -w "$RUNNER_TEMP")"
           cygpath -w "$RUNNER_TEMP/$ARIA2" >> "$GITHUB_PATH"
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      - run: cargo clippy $CRATES --all-targets --locked -- -D warnings
-      - run: cargo test $CRATES --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
 
   # Every push builds the package; a version tag also publishes it.
   flatpak:

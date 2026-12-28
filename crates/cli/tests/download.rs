@@ -43,16 +43,6 @@ impl Drop for Dir {
     }
 }
 
-fn data(len: usize) -> Vec<u8> {
-    let mut x = 1u32;
-    (0..len)
-        .map(|_| {
-            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (x >> 24) as u8
-        })
-        .collect()
-}
-
 /// Serves `body` at any path, with ranges and `delay` milliseconds per 16 KiB.
 fn server(body: Vec<u8>, delay: Arc<AtomicU64>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -176,6 +166,16 @@ mod ctrl_c {
     use std::{os::unix::fs::PermissionsExt, process::Child, time::Instant};
 
     use super::*;
+
+    fn data(len: usize) -> Vec<u8> {
+        let mut x = 1u32;
+        (0..len)
+            .map(|_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (x >> 24) as u8
+            })
+            .collect()
+    }
 
     fn wait(what: &str, ready: impl Fn() -> bool) {
         let limit = Instant::now() + Duration::from_secs(30);

@@ -2,7 +2,9 @@
 //! downloaded until the user accepts.
 
 use crate::i18n::t;
-use std::sync::mpsc::{Receiver, Sender, channel};
+#[cfg(target_os = "linux")]
+use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, channel};
 
 use anyhow::Result;
 use slint::{ComponentHandle, Model};
@@ -10,11 +12,15 @@ use slint::{ComponentHandle, Model};
 use crate::{App, Offer, model};
 
 pub const SCHEME: &str = "polaris360:";
+#[cfg(target_os = "linux")]
 const NAME: &str = "io.github.gabialonso.polaris360";
+#[cfg(target_os = "linux")]
 const PATH: &str = "/io/github/gabialonso/polaris360";
 
+#[cfg(target_os = "linux")]
 struct Inbox(Sender<String>);
 
+#[cfg(target_os = "linux")]
 #[zbus::interface(name = "io.github.gabialonso.polaris360")]
 impl Inbox {
     fn open(&self, link: String) {
@@ -26,15 +32,9 @@ impl Inbox {
 pub fn start(link: &str) -> Result<()> {
     let (sender, links) = channel();
     let _ = sender.send(link.to_owned());
-    let claim = zbus::blocking::connection::Builder::session()
-        .and_then(|bus| bus.serve_at(PATH, Inbox(sender)))
-        .and_then(|bus| bus.name(NAME))
-        // By default a new process would take the name away from the open window.
-        .and_then(|bus| {
-            bus.allow_name_replacements(false)
-                .replace_existing_names(false)
-                .build()
-        });
+    #[cfg(target_os = "linux")]
+    let claim = claim(sender);
+    #[cfg(target_os = "linux")]
     if matches!(claim, Err(zbus::Error::NameTaken)) {
         let bus = zbus::blocking::Connection::session()?;
         bus.call_method(Some(NAME), PATH, Some(NAME), "Open", &link)?;
@@ -45,6 +45,20 @@ pub fn start(link: &str) -> Result<()> {
     listen(&app, links);
     app.run()?;
     Ok(())
+}
+
+/// Holds the name of the app while the connection lives, and receives links under it.
+#[cfg(target_os = "linux")]
+fn claim(sender: Sender<String>) -> zbus::Result<zbus::blocking::Connection> {
+    zbus::blocking::connection::Builder::session()
+        .and_then(|bus| bus.serve_at(PATH, Inbox(sender)))
+        .and_then(|bus| bus.name(NAME))
+        // By default a new process would take the name away from the open window.
+        .and_then(|bus| {
+            bus.allow_name_replacements(false)
+                .replace_existing_names(false)
+                .build()
+        })
 }
 
 fn listen(app: &App, links: Receiver<String>) {

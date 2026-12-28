@@ -261,6 +261,7 @@ export component App inherits Window {
                     accessible-label: @tr("Sections");
                     for name[i] in root.names: NavItem {
                         label: name;
+                        accessible-id: "section-" + i;
                         tip: root.compact ? name + "  Ctrl+" + (i + 1) : "Ctrl+" + (i + 1);
                         icon: root.icons[i];
                         count: root.counts[i];
@@ -539,6 +540,7 @@ export component App inherits Window {
                                         height: 36px;
                                         icon: Icons.search;
                                         placeholder: @tr("Search");
+                                        automation-id: "search";
                                         tip: "Ctrl+F";
                                         edited(text) => { root.search(text); }
                                         accepted => { table.focus(); }
