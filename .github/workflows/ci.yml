@@ -1,3 +1,11 @@
+# ============================================================================================
+# Checks and packages
+# --------------------------------------------------------------------------------------------
+# Linux and Windows run the same checks. The Windows runner already has 7-Zip; aria2 is the official
+# one, pinned by its checksum. Every push also builds the Flatpak and installs it, to see that it is
+# complete; a version tag publishes it.
+# ============================================================================================
+
 name: CI
 on: [push, pull_request]
 permissions:
@@ -22,7 +30,6 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      # The runner already has 7-Zip.
       - run: |
           curl -fsSLO https://github.com/aria2/aria2/releases/download/release-1.37.0/$ARIA2.zip
           echo "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288 *$ARIA2.zip" | sha256sum -c
@@ -31,8 +38,6 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-
-  # Every push builds the package; a version tag also publishes it.
   flatpak:
     runs-on: ubuntu-latest
     permissions:
@@ -49,7 +54,6 @@ jobs:
           flatpak install --user -y --noninteractive flathub org.freedesktop.{Platform,Sdk,Sdk.Extension.rust-stable}//26.08
       - run: flatpak-builder --user --disable-rofiles-fuse --state-dir=target/state --repo=target/repo target/flatpak packaging/$ID.yml
       - run: flatpak build-bundle target/repo $BUNDLE $ID --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
-      # Installing it checks that the bundle is complete.
       - run: flatpak install --user -y --noninteractive ./$BUNDLE && flatpak run --command=polaris $ID doctor
       - uses: actions/upload-artifact@v4
         with:

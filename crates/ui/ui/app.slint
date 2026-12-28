@@ -1,601 +1,1146 @@
+/* =============================================================================================
+ * Main window
+ * ---------------------------------------------------------------------------------------------
+ * Sections, the list with its toolbar, the questions, the details and the status bar.
+ * =========================================================================================== */
+
 import { Theme, Icons } from "theme.slint";
-import { Label, Icon, Panel, Pressable, Button, NavItem, Chip, Capacity, Field, Bar, Scroller } from "widgets.slint";
+import {
+    Label,
+    Icon,
+    Panel,
+    Pressable,
+    Button,
+    NavItem,
+    Chip,
+    Capacity,
+    Field,
+    Bar,
+    Scroller,
+} from "widgets.slint";
 import { GameTable, Row, Column, Tone, Mark } from "table.slint";
 import { Details, Detail, Fact } from "details.slint";
 import { Settings, Options } from "settings.slint";
 import { Guide, Steps } from "guide.slint";
 
-export { Theme, Row, Column, Tone, Mark, Detail, Fact, Options }
+export {
+    Theme,
+    Row,
+    Column,
+    Tone,
+    Mark,
+    Detail,
+    Fact,
+    Options,
+}
+
+/* =============================================================================================
+ * Types shared with Rust
+ * ---------------------------------------------------------------------------------------------
+ * An offer is a link sent by a web page that waits for an answer.
+ * =========================================================================================== */
 
 export enum Page { queue, library, covers, usb, settings, guide }
 export enum State { working, failed, waiting, paused, ready }
 export enum Filter { all, active, ready, problems, not-on-usb, no-cover }
-export enum Action { pause, retry, remove, delete-files, open-game, change-image, copy, cancel-copy, eject, change-folder, open-folder, save-options }
+export enum Action {
+    pause,
+    retry,
+    remove,
+    delete-files,
+    open-game,
+    change-image,
+    copy,
+    cancel-copy,
+    eject,
+    change-folder,
+    open-folder,
+    save-options }
 
 export struct FilterChip { filter: Filter, label: string }
 
-// A link that a web page sent, waiting for an answer.
 export struct Offer { site: string, link: string }
 
 export struct Drive {
-    name: string,
-    capacity: float,
-    free: float,
-    // Why it cannot be used, or empty.
-    problem: string,
-    mounted: bool,
-}
+        name: string,
+        capacity: float,
+        free: float,
+        problem: string,
+        mounted: bool,
+    }
 
 component DriveCard inherits Pressable {
-    in property <Drive> drive;
-    in property <bool> current;
-    height: 72px;
-    radius: 10px;
-    label: drive.name;
-    active: drive.problem == "";
-    accessible-role: radio-button;
-    accessible-checkable: true;
-    accessible-checked: current;
-    accessible-description: note.text;
-    Rectangle {
-        border-radius: root.radius;
-        border-width: root.current ? 2px : 1px;
-        border-color: root.current ? Theme.accent : Theme.line;
-        background: root.current ? Theme.current : root.hovered ? Theme.hover : Theme.raised;
-    }
-    HorizontalLayout {
-        padding: 14px;
-        spacing: 14px;
-        VerticalLayout { alignment: center; Icon { width: 32px; height: 32px; source: Icons.usb; } }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            Label { text: root.drive.name; font-size: Theme.name; font-weight: 600; accessible-role: none; }
-            note := Label {
-                text: root.drive.problem != "" ? root.drive.problem : !root.drive.mounted ? @tr("Tap to open it") : root.drive.free.to-fixed(1) + @tr(" GB free of ") + round(root.drive.capacity) + " GB";
-                font-size: Theme.note;
-                color: root.drive.problem != "" ? Theme.error : Theme.text;
-                accessible-role: none;
-            }
-        }
-        if root.current: VerticalLayout { alignment: center; Icon { source: Icons.check; tint: Theme.accent; } }
-    }
-}
+        in property <Drive> drive;
+        in property <bool> current;
+        height: 72px;
+        radius: 10px;
+        label: drive.name;
+        active: drive.problem == "";
+        accessible-role: radio-button;
+        accessible-checkable: true;
+        accessible-checked: current;
+        accessible-description: note.text;
 
-export component App inherits Window {
-    title: names[page-index] + " — Polaris360";
-    icon: @image-url("../../../docs/brand/icon-256.png");
-    preferred-width: 1280px;
-    preferred-height: 720px;
-    // A 1920x1080 screen at 200%, without its panel and title bar.
-    min-width: 940px;
-    min-height: 460px;
-    background: Theme.window;
-    default-font-family: "Selawik";
-    default-font-size: Theme.body;
-    forward-focus: table;
-
-    in-out property <Page> page;
-    in property <[Row]> rows;
-    in property <int> current-row: -1;
-    in property <Detail> detail;
-    in property <image> case-a;
-    in property <image> case-b;
-    in property <bool> show-b;
-    in property <[FilterChip]> filters;
-    in property <Filter> current-filter;
-    in property <bool> has-sort;
-    in property <Column> sorted;
-    in property <bool> ascending: true;
-    in property <int> ticked-here;
-    in property <int> page-total;
-    in property <int> copy-count;
-    in property <float> copy-size;
-    in property <int> queue-count;
-    in property <int> library-count;
-    in property <int> missing-count;
-    in property <int> problem-count;
-    in property <int> active-count;
-    in property <bool> paused;
-    in property <string> locked-name;
-    in property <string> locked-status;
-    in property <bool> copying;
-    in property <float> copy-progress;
-    in property <string> copy-text;
-    in property <[Drive]> drives;
-    in-out property <int> drive-index: -1;
-    in property <string> folder;
-    in property <string> activity;
-    in property <string> disk;
-    in-out property <string> notice;
-    in property <bool> notice-bad;
-    in-out property <Options> options: { downloads: 2, iso-to-god: true, language: "es" };
-
-    callback opened(page: Page);
-    callback search(text: string);
-    callback filter(filter: Filter);
-    callback sort(column: Column);
-    callback click(row: int, ctrl: bool, shift: bool);
-    callback tick(row: int);
-    callback context(row: int);
-    callback move(delta: int, shift: bool);
-    callback tick-all;
-    callback action(action: Action);
-    callback add-links(text: string);
-    in-out property <[Offer]> offers;
-    callback accept-offers;
-    public function show-offers(new: [Offer]) {
-        go(Page.queue);
-        offers = new;
-    }
-    // The games that the user is about to remove, one per line.
-    in property <int> remove-count;
-    in property <string> remove-names;
-    // From the menu of a row, or for the ticked games.
-    callback ask-remove(menu: bool);
-    callback cancel-remove;
-    callback unlock(password: string);
-    callback pick-drive(index: int);
-    pure callback is-text(data: data-transfer) -> bool;
-    pure callback dropped-text(data: data-transfer) -> string;
-
-    property <[string]> names: [@tr("Downloads"), @tr("My games"), @tr("Covers"), @tr("Copy to USB"), @tr("Settings"), @tr("Guide")];
-    property <[Page]> pages: [Page.queue, Page.library, Page.covers, Page.usb, Page.settings, Page.guide];
-    property <int> page-index: page == Page.queue ? 0 : page == Page.library ? 1 : page == Page.covers ? 2 : page == Page.usb ? 3 : page == Page.settings ? 4 : 5;
-    property <[image]> icons: [Icons.queue, Icons.library, Icons.covers, Icons.usb, Icons.settings, Icons.guide];
-    property <[string]> counts: [queue-count > 0 ? queue-count : "", library-count > 0 ? library-count : "", missing-count > 0 ? missing-count : "", "", "", ""];
-
-    property <bool> compact: self.width < 1200px;
-    property <bool> wide: self.width >= 1400px;
-    property <bool> narrow: self.width < 1000px;
-    property <bool> short: self.height < 700px;
-    property <length> gap: short ? 10px : 14px;
-    // Kept here because an offer can take the place of the field while the user types.
-    property <string> password;
-    property <bool> listing: page != Page.settings && page != Page.guide;
-    property <bool> details-open;
-    property <bool> has-details: listing && current-row >= 0;
-    property <bool> docked: wide && has-details;
-    property <length> side: compact ? 72px : 236px;
-    property <Drive> drive: drive-index >= 0 ? drives[drive-index] : { };
-    property <float> left-after: drive.free - copy-size;
-    property <bool> can-copy: !copying && copy-count > 0 && drive-index >= 0 && left-after >= 0;
-
-    function go(target: Page) {
-        page = target;
-        details-open = false;
-        notice = "";
-        opened(target);
-        if (!listing) { keys.focus(); } else { table.focus(); }
-    }
-    function paste-links() {
-        go(Page.queue);
-        links.text = "";
-        links.focus-in();
-        links.paste();
-        send-links();
-    }
-    function send-links() {
-        if (links.text != "") {
-            add-links(links.text);
-            links.text = "";
-        }
-    }
-    function send-password() {
-        if (password != "") {
-            unlock(password);
-            password = "";
-        }
-    }
-    function copy() {
-        if (page != Page.usb) {
-            go(Page.usb);
-        } else if (can-copy) {
-            action(Action.copy);
-        }
-    }
-    function close-remove() {
-        table.focus();
-        cancel-remove();
-    }
-    function remove(how: Action) {
-        table.focus();
-        action(how);
-    }
-    function clear-search() {
-        find.text = "";
-        search("");
-        if (listing) { table.focus(); }
-    }
-
-    keys := FocusScope {
-        KeyBinding { keys: @keys(Control + "1"); activated => { root.go(Page.queue); } }
-        KeyBinding { keys: @keys(Control + "2"); activated => { root.go(Page.library); } }
-        KeyBinding { keys: @keys(Control + "3"); activated => { root.go(Page.covers); } }
-        KeyBinding { keys: @keys(Control + "4"); activated => { root.go(Page.usb); } }
-        KeyBinding { keys: @keys(Control + "5"); activated => { root.go(Page.settings); } }
-        KeyBinding { keys: @keys(F1); activated => { root.go(Page.guide); } }
-        KeyBinding { keys: @keys(Control + V); activated => { root.paste-links(); } }
-        KeyBinding { keys: @keys(Control + G); activated => { root.copy(); } }
-        KeyBinding { keys: @keys(Control + F); activated => { if (!root.listing) { root.go(Page.library); } find.focus-in(); } }
-        KeyBinding { keys: @keys(Control + A); activated => { root.tick-all(); } }
-        KeyBinding { keys: @keys(Control + E); enabled: root.has-details; activated => { root.go(Page.covers); } }
-        KeyBinding { keys: @keys(Control + P); enabled: root.page == Page.queue && root.active-count > 0; activated => { root.action(Action.pause); } }
-        KeyBinding { keys: @keys(F5); enabled: root.page == Page.queue && root.problem-count > 0; activated => { root.action(Action.retry); } }
-        KeyBinding { keys: @keys(Delete); enabled: (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0; activated => { root.ask-remove(false); } }
-        KeyBinding { keys: @keys(Escape); activated => { if (root.remove-count > 0) { root.close-remove(); } else if (root.details-open) { root.details-open = false; } else { root.clear-search(); } } }
-
-        drop := DropArea {
-            can-drop(event) => { root.is-text(event.data) ? DragAction.copy : DragAction.none }
-            dropped(event) => {
-                root.go(Page.queue);
-                links.text = root.dropped-text(event.data);
-                root.send-links();
-                DragAction.copy
-            }
-        }
-
-        // Sidebar
         Rectangle {
-            x: 0;
-            y: 0;
-            width: root.side;
-            height: parent.height - 32px;
-            background: Theme.bar;
-            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
-            VerticalLayout {
-                padding: 10px;
-                padding-top: 14px;
-                spacing: 4px;
-                HorizontalLayout {
-                    height: 52px;
-                    padding-left: root.compact ? 8px : 6px;
-                    padding-bottom: 14px;
-                    spacing: 12px;
-                    Icon { width: 38px; height: 38px; source: Icons.logo; colorize: transparent; }
-                    if !root.compact: Label { text: "Polaris360"; font-size: Theme.heading; font-weight: 600; horizontal-stretch: 1; }
-                }
-                VerticalLayout {
-                    spacing: 4px;
-                    accessible-role: tab-list;
-                    accessible-label: @tr("Sections");
-                    for name[i] in root.names: NavItem {
-                        label: name;
-                        accessible-id: "section-" + i;
-                        tip: root.compact ? name + "  Ctrl+" + (i + 1) : "Ctrl+" + (i + 1);
-                        icon: root.icons[i];
-                        count: root.counts[i];
-                        compact: root.compact;
-                        current: root.page-index == i;
-                        clicked => { root.go(root.pages[i]); }
-                    }
-                }
-                Rectangle { vertical-stretch: 1; }
-                if root.compact: Pressable {
-                    height: 64px;
-                    label: root.drive-index < 0 ? @tr("No USB") : root.drive.name + ", " + root.left-after.to-fixed(1) + @tr(" GB free after copying");
-                    tip: self.label;
-                    clicked => { root.go(Page.usb); }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 4px;
-                        HorizontalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.box : Theme.text; } }
-                        Label { text: root.drive-index < 0 ? @tr("No USB") : round(root.left-after) + " GB"; font-size: Theme.small; horizontal-alignment: center; color: root.left-after < 0 ? Theme.error : Theme.text; accessible-role: none; }
-                    }
-                }
-                if !root.compact: Panel {
-                    vertical-stretch: 0;
-                    height: root.drive-index < 0 ? 92px : 108px;
-                    VerticalLayout {
-                        padding: 14px;
-                        spacing: 6px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            VerticalLayout { alignment: center; Icon { source: Icons.usb; tint: root.drive-index < 0 ? Theme.box : Theme.text; } }
-                            Label { text: root.drive-index < 0 ? @tr("No USB") : root.drive.name; font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; }
-                        }
-                        if root.drive-index < 0: Text { text: @tr("Connect it to copy games."); font-size: Theme.note; color: Theme.text-2; wrap: word-wrap; }
-                        if root.drive-index >= 0: Capacity { total: root.drive.capacity; used: root.drive.capacity - root.drive.free; selected: root.copy-size; }
-                        if root.drive-index >= 0: HorizontalLayout {
-                            Label { text: @tr("Free now"); font-size: Theme.note; color: Theme.text-2; horizontal-stretch: 1; }
-                            Label { text: root.drive.free.to-fixed(1) + " GB"; font-size: Theme.note; }
-                        }
-                    }
-                }
-            }
+            border-radius: root.radius;
+            border-width: root.current ? 2px : 1px;
+            border-color: root.current ? Theme.accent : Theme.line;
+            background: root.current ? Theme.current : root.hovered ? Theme.hover : Theme.raised;
         }
 
-        // Centre
-        VerticalLayout {
-            x: root.side + 16px;
-            y: 16px;
-            width: parent.width - self.x - 16px - (root.docked ? 396px : 0px);
-            height: parent.height - self.y - 32px - 16px;
-
+        HorizontalLayout {
+            padding: 14px;
             spacing: 14px;
 
-            if root.notice != "": Panel {
-                border-color: root.notice-bad ? Theme.error : Theme.accent;
-                HorizontalLayout {
-                    padding: 10px;
-                    padding-left: 16px;
-                    spacing: 12px;
-                    VerticalLayout { alignment: center; Icon { source: root.notice-bad ? Icons.alert : Icons.ready; tint: root.notice-bad ? Theme.error : Theme.accent; } }
-                    Text { text: root.notice; color: root.notice-bad ? Theme.error : Theme.accent; font-size: Theme.body; font-weight: 600; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; accessible-live-region: polite; }
-                    VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: @tr("Got it"); clicked => { root.notice = ""; } } }
+            VerticalLayout {
+                alignment: center;
+
+                Icon {
+                    width: 32px;
+                    height: 32px;
+                    source: Icons.usb;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Label {
+                    text: root.drive.name;
+                    font-size: Theme.name;
+                    font-weight: 600;
+                    accessible-role: none;
+                }
+
+                note := Label {
+                    text: root.drive.problem != "" ? root.drive.problem : !root.drive.mounted ? @tr("Tap to open it") : root.drive.free.to-fixed(1) + @tr(" GB free of ") + round(root.drive.capacity) + " GB";
+                    font-size: Theme.note;
+                    color: root.drive.problem != "" ? Theme.error : Theme.text;
+                    accessible-role: none;
+                }
+            }
+
+            if root.current: VerticalLayout {
+                alignment: center;
+
+                Icon {
+                    source: Icons.check;
+                    tint: Theme.accent;
+                }
+            }
+        }
+    }
+
+/* =============================================================================================
+ * Window
+ * ---------------------------------------------------------------------------------------------
+ * The minimum size fits a 1920x1080 screen at 200%, without its panel and title bar. The pasted
+ * text is kept here because an offer can take the place of its field while the user types.
+ * =========================================================================================== */
+
+export component App inherits Window {
+        title: names[page-index] + " — Polaris360";
+        icon: @image-url("../../../docs/brand/icon-256.png");
+        preferred-width: 1280px;
+        preferred-height: 720px;
+        min-width: 940px;
+        min-height: 460px;
+        background: Theme.window;
+        default-font-family: "Selawik";
+        default-font-size: Theme.body;
+        forward-focus: table;
+
+        in-out property <Page> page;
+        in property <[Row]> rows;
+        in property <int> current-row: -1;
+        in property <Detail> detail;
+        in property <image> case-a;
+        in property <image> case-b;
+        in property <bool> show-b;
+        in property <[FilterChip]> filters;
+        in property <Filter> current-filter;
+        in property <bool> has-sort;
+        in property <Column> sorted;
+        in property <bool> ascending: true;
+        in property <int> ticked-here;
+        in property <int> page-total;
+        in property <int> copy-count;
+        in property <float> copy-size;
+        in property <int> queue-count;
+        in property <int> library-count;
+        in property <int> missing-count;
+        in property <int> problem-count;
+        in property <int> active-count;
+        in property <bool> paused;
+        in property <string> locked-name;
+        in property <string> locked-status;
+        in property <bool> copying;
+        in property <float> copy-progress;
+        in property <string> copy-text;
+        in property <[Drive]> drives;
+        in-out property <int> drive-index: -1;
+        in property <string> folder;
+        in property <string> activity;
+        in property <string> disk;
+        in-out property <string> notice;
+        in property <bool> notice-bad;
+        in-out property <Options> options: { downloads: 2, iso-to-god: true, language: "es" };
+
+        callback opened(page: Page);
+        callback search(text: string);
+        callback filter(filter: Filter);
+        callback sort(column: Column);
+        callback click(row: int, ctrl: bool, shift: bool);
+        callback tick(row: int);
+        callback context(row: int);
+        callback move(delta: int, shift: bool);
+        callback tick-all;
+        callback action(action: Action);
+        callback add-links(text: string);
+        in-out property <[Offer]> offers;
+        callback accept-offers;
+        public function show-offers(new: [Offer]) {
+            go(Page.queue);
+            offers = new;
+        }
+        in property <int> remove-count;
+        in property <string> remove-names;
+        callback ask-remove(menu: bool);
+        callback cancel-remove;
+        callback unlock(password: string);
+        callback pick-drive(index: int);
+        pure callback is-text(data: data-transfer) -> bool;
+        pure callback dropped-text(data: data-transfer) -> string;
+
+        property <[string]> names: [
+            @tr("Downloads"),
+            @tr("My games"),
+            @tr("Covers"),
+            @tr("Copy to USB"),
+            @tr("Settings"),
+            @tr("Guide")
+        ];
+        property <[Page]> pages: [Page.queue, Page.library, Page.covers, Page.usb, Page.settings, Page.guide];
+        property <int> page-index: page == Page.queue ? 0 : page == Page.library ? 1 : page == Page.covers ? 2 : page == Page.usb ? 3 : page == Page.settings ? 4 : 5;
+        property <[image]> icons: [
+            Icons.queue,
+            Icons.library,
+            Icons.covers,
+            Icons.usb,
+            Icons.settings,
+            Icons.guide
+        ];
+        property <[string]> counts: [
+            queue-count > 0 ? queue-count : "",
+            library-count > 0 ? library-count : "",
+            missing-count > 0 ? missing-count : "",
+            "",
+            "",
+            ""
+        ];
+
+        property <bool> compact: self.width < 1200px;
+        property <bool> wide: self.width >= 1400px;
+        property <bool> narrow: self.width < 1000px;
+        property <bool> short: self.height < 700px;
+        property <length> gap: short ? 10px : 14px;
+        property <string> password;
+        property <bool> listing: page != Page.settings && page != Page.guide;
+        property <bool> details-open;
+        property <bool> has-details: listing && current-row >= 0;
+        property <bool> docked: wide && has-details;
+        property <length> side: compact ? 72px : 236px;
+        property <Drive> drive: drive-index >= 0 ? drives[drive-index] : { };
+        property <float> left-after: drive.free - copy-size;
+        property <bool> can-copy: !copying && copy-count > 0 && drive-index >= 0 && left-after >= 0;
+
+        function go(target: Page) {
+            page = target;
+            details-open = false;
+            notice = "";
+            opened(target);
+            if (!listing) { keys.focus(); } else { table.focus(); }
+        }
+        function paste-links() {
+            go(Page.queue);
+            links.text = "";
+            links.focus-in();
+            links.paste();
+            send-links();
+        }
+        function send-links() {
+            if (links.text != "") {
+                add-links(links.text);
+                links.text = "";
+            }
+        }
+        function send-password() {
+            if (password != "") {
+                unlock(password);
+                password = "";
+            }
+        }
+        function copy() {
+            if (page != Page.usb) {
+                go(Page.usb);
+            } else if (can-copy) {
+                action(Action.copy);
+            }
+        }
+        function close-remove() {
+            table.focus();
+            cancel-remove();
+        }
+        function remove(how: Action) {
+            table.focus();
+            action(how);
+        }
+        function clear-search() {
+            find.text = "";
+            search("");
+            if (listing) { table.focus(); }
+        }
+
+        keys := FocusScope {
+            KeyBinding {
+                keys: @keys(Control + "1");
+                activated => { root.go(Page.queue); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + "2");
+                activated => { root.go(Page.library); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + "3");
+                activated => { root.go(Page.covers); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + "4");
+                activated => { root.go(Page.usb); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + "5");
+                activated => { root.go(Page.settings); }
+            }
+
+            KeyBinding {
+                keys: @keys(F1);
+                activated => { root.go(Page.guide); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + V);
+                activated => { root.paste-links(); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + G);
+                activated => { root.copy(); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + F);
+                activated => { if (!root.listing) { root.go(Page.library); } find.focus-in(); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + A);
+                activated => { root.tick-all(); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + E);
+                enabled: root.has-details;
+                activated => { root.go(Page.covers); }
+            }
+
+            KeyBinding {
+                keys: @keys(Control + P);
+                enabled: root.page == Page.queue && root.active-count > 0;
+                activated => { root.action(Action.pause); }
+            }
+
+            KeyBinding {
+                keys: @keys(F5);
+                enabled: root.page == Page.queue && root.problem-count > 0;
+                activated => { root.action(Action.retry); }
+            }
+
+            KeyBinding {
+                keys: @keys(Delete);
+                enabled: (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0;
+                activated => { root.ask-remove(false); }
+            }
+
+            KeyBinding {
+                keys: @keys(Escape);
+                activated => { if (root.remove-count > 0) { root.close-remove(); } else if (root.details-open) { root.details-open = false; } else { root.clear-search(); } }
+            }
+
+            drop := DropArea {
+                can-drop(event) => { root.is-text(event.data) ? DragAction.copy : DragAction.none }
+                dropped(event) => {
+                    root.go(Page.queue);
+                    links.text = root.dropped-text(event.data);
+                    root.send-links();
+                    DragAction.copy
                 }
             }
 
             Rectangle {
-                vertical-stretch: 1;
+                x: 0;
+                y: 0;
+                width: root.side;
+                height: parent.height - 32px;
+                background: Theme.bar;
 
-                if root.page == Page.settings: Settings {
-                    width: min(parent.width, 900px);
-                    x: 0;
-                    y: 0;
-                    height: self.preferred-height;
-                    folder: root.folder;
-                    options <=> root.options;
-                    save => { root.action(Action.save-options); }
-                    open-folder => { root.action(Action.open-folder); }
-                    change-folder => { root.action(Action.change-folder); }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.line;
                 }
 
-                if root.page == Page.guide: Guide { }
+                VerticalLayout {
+                    padding: 10px;
+                    padding-top: 14px;
+                    spacing: 4px;
 
-                add := Panel {
-                    visible: root.page == Page.queue;
-                    y: 0;
-                    height: root.short ? 60px : 78px;
                     HorizontalLayout {
-                        padding: root.short ? 9px : 14px;
+                        height: 52px;
+                        padding-left: root.compact ? 8px : 6px;
+                        padding-bottom: 14px;
                         spacing: 12px;
-                        links := Field {
-                            horizontal-stretch: 1;
-                            height: root.short ? 42px : 50px;
-                            icon: Icons.link;
-                            placeholder: @tr("Paste your game links here");
-                            accepted => { root.send-links(); }
-                            left => { table.focus(); }
+
+                        Icon {
+                            width: 38px;
+                            height: 38px;
+                            source: Icons.logo;
+                            colorize: transparent;
                         }
-                        Button { height: root.short ? 42px : 50px; label: links.text != "" ? @tr("Start download") : @tr("Paste link"); tip: links.text != "" ? "Enter" : "Ctrl+V"; icon: links.text != "" ? Icons.download : Icons.link; clicked => { if (links.text != "") { root.send-links(); } else { root.paste-links(); } } }
-                        Button { height: root.short ? 42px : 50px; size: Theme.name; primary: root.offers.length == 0; icon: Icons.usb; tip: "Ctrl+G"; label: root.copy-count > 0 ? @tr("Copy to USB (") + root.copy-count + ")" : @tr("Copy to USB"); clicked => { root.copy(); } }
+
+                        if !root.compact: Label {
+                            text: "Polaris360";
+                            font-size: Theme.heading;
+                            font-weight: 600;
+                            horizontal-stretch: 1;
+                        }
                     }
-                }
 
-                list-page := VerticalLayout {
-                    y: root.page == Page.queue ? add.height + root.gap : 0px;
-                    height: parent.height - self.y;
-                    visible: root.listing;
-                    spacing: root.gap;
+                    VerticalLayout {
+                        spacing: 4px;
+                        accessible-role: tab-list;
+                        accessible-label: @tr("Sections");
+                        for name[i] in root.names: NavItem {
+                            label: name;
+                            accessible-id: "section-" + i;
+                            tip: root.compact ? name + "  Ctrl+" + (i + 1) : "Ctrl+" + (i + 1);
+                            icon: root.icons[i];
+                            count: root.counts[i];
+                            compact: root.compact;
+                            current: root.page-index == i;
+                            clicked => { root.go(root.pages[i]); }
+                        }
+                    }
 
-                    // One question at a time, so that the list stays in sight.
-                    if root.page == Page.queue && root.offers.length > 0 && root.remove-count == 0: Panel {
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+
+                    if root.compact: Pressable {
+                        height: 64px;
+                        label: root.drive-index < 0 ? @tr("No USB") : root.drive.name + ", " + root.left-after.to-fixed(1) + @tr(" GB free after copying");
+                        tip: self.label;
+                        clicked => { root.go(Page.usb); }
+
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+
+                            HorizontalLayout {
+                                alignment: center;
+
+                                Icon {
+                                    source: Icons.usb;
+                                    tint: root.drive-index < 0 ? Theme.box : Theme.text;
+                                }
+                            }
+
+                            Label {
+                                text: root.drive-index < 0 ? @tr("No USB") : round(root.left-after) + " GB";
+                                font-size: Theme.small;
+                                horizontal-alignment: center;
+                                color: root.left-after < 0 ? Theme.error : Theme.text;
+                                accessible-role: none;
+                            }
+                        }
+                    }
+                    if !root.compact: Panel {
                         vertical-stretch: 0;
-                        border-color: Theme.accent;
+                        height: root.drive-index < 0 ? 92px : 108px;
+
                         VerticalLayout {
                             padding: 14px;
-                            spacing: 10px;
+                            spacing: 6px;
+
                             HorizontalLayout {
-                                spacing: 10px;
-                                VerticalLayout { alignment: center; Icon { source: Icons.download; tint: Theme.accent; } }
-                                Label { text: root.offers.length == 1 ? @tr("A page wants to download this file") : @tr("A page wants to download these ") + root.offers.length + @tr(" files"); font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; accessible-live-region: polite; }
-                            }
-                            Scroller {
-                                height: min(list-of-offers.preferred-height, root.short ? 88px : 132px);
-                                list-of-offers := VerticalLayout {
-                                    padding-right: 14px;
-                                    spacing: 10px;
-                                    for offer in root.offers: VerticalLayout {
-                                        Label { text: offer.site; font-weight: 600; }
-                                        Label { text: offer.link; font-size: Theme.small; color: Theme.text-2; }
+                                spacing: 8px;
+
+                                VerticalLayout {
+                                    alignment: center;
+
+                                    Icon {
+                                        source: Icons.usb;
+                                        tint: root.drive-index < 0 ? Theme.box : Theme.text;
                                     }
                                 }
-                            }
-                            HorizontalLayout {
-                                spacing: 10px;
-                                alignment: start;
-                                Button { label: @tr("Start download"); primary: true; icon: Icons.download; clicked => { root.accept-offers(); root.offers = []; } }
-                                Button { label: @tr("Ignore"); clicked => { root.offers = []; } }
-                            }
-                        }
-                    }
 
-                    if root.remove-count > 0: Panel {
-                        vertical-stretch: 0;
-                        border-color: Theme.error;
-                        VerticalLayout {
-                            padding: 14px;
-                            spacing: 10px;
-                            HorizontalLayout {
-                                spacing: 10px;
-                                VerticalLayout { alignment: center; Icon { source: Icons.trash; tint: Theme.error; } }
-                                Label { text: root.remove-count == 1 ? @tr("Remove this game?") : @tr("Remove these ") + root.remove-count + @tr(" games?"); font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; accessible-live-region: polite; }
-                            }
-                            Scroller {
-                                height: min(names-to-remove.preferred-height, root.short ? 62px : 92px);
-                                names-to-remove := VerticalLayout {
-                                    padding-right: 14px;
-                                    Text { text: root.remove-names; font-size: Theme.body; font-weight: 600; wrap: word-wrap; color: Theme.text; }
-                                }
-                            }
-                            Text { text: @tr("Deleting the files frees space on this computer. What is already on the USB is not touched."); color: Theme.text-2; wrap: word-wrap; }
-                            HorizontalLayout {
-                                spacing: 10px;
-                                alignment: start;
-                                Button { label: @tr("Only from the list"); clicked => { root.remove(Action.remove); } }
-                                Button { label: @tr("Delete the files"); icon: Icons.trash; clicked => { root.remove(Action.delete-files); } }
-                                Button { label: @tr("Cancel"); tip: "Esc"; init => { self.focus(); } clicked => { root.close-remove(); } }
-                            }
-                        }
-                    }
-
-                    if root.page == Page.queue && root.locked-name != "" && root.offers.length == 0 && root.remove-count == 0: Panel {
-                        border-color: Theme.error;
-                        VerticalLayout {
-                            padding: 14px;
-                            spacing: 10px;
-                            Label { text: root.locked-status + ": " + root.locked-name; font-weight: 600; }
-                            HorizontalLayout {
-                                spacing: 12px;
-                                Field {
-                                    text <=> root.password;
+                                Label {
+                                    text: root.drive-index < 0 ? @tr("No USB") : root.drive.name;
+                                    font-size: Theme.name;
+                                    font-weight: 600;
                                     horizontal-stretch: 1;
-                                    icon: Icons.lock;
-                                    placeholder: @tr("File password (usually on the page where you got the link)");
-                                    accepted => { root.send-password(); }
-                                    left => { table.focus(); }
                                 }
-                                Button { label: @tr("Extract"); active: root.password != ""; clicked => { root.send-password(); } }
                             }
-                        }
-                    }
 
-                    if root.page == Page.usb && root.copying: Panel {
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 12px;
-                            HorizontalLayout {
-                                spacing: 12px;
-                                Label { text: root.copy-text; font-size: Theme.heading; font-weight: 600; horizontal-stretch: 1; }
-                                Label { text: round(root.copy-progress * 100) + "%"; font-size: Theme.heading; font-weight: 600; color: Theme.accent; }
+                            if root.drive-index < 0: Text {
+                                text: @tr("Connect it to copy games.");
+                                font-size: Theme.note;
+                                color: Theme.text-2;
+                                wrap: word-wrap;
                             }
-                            Bar { value: root.copy-progress; height: 12px; }
-                            HorizontalLayout {
-                                spacing: 12px;
-                                Label { text: @tr("Do not remove the USB until it finishes."); color: Theme.text-2; horizontal-stretch: 1; }
-                                Button { label: @tr("Cancel"); clicked => { root.action(Action.cancel-copy); } }
-                            }
-                        }
-                    }
-
-                    if root.page == Page.usb && !root.copying: Panel {
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 12px;
-                            Label { text: root.drives.length == 0 ? @tr("Connect a USB drive") : @tr("Where do I copy the games?"); font-size: Theme.heading; font-weight: 600; }
-                            if root.drives.length == 0: Text { text: @tr("It has to be formatted as FAT32. Nothing it holds will be deleted or replaced."); color: Theme.text-2; wrap: word-wrap; }
-                            if root.drives.length > 0: HorizontalLayout {
-                                spacing: 12px;
-                                for item[i] in root.drives: DriveCard {
-                                    horizontal-stretch: 1;
-                                    preferred-width: 0px;
-                                    drive: item;
-                                    current: root.drive-index == i;
-                                    clicked => { root.pick-drive(i); }
-                                }
+                            if root.drive-index >= 0: Capacity {
+                                total: root.drive.capacity;
+                                used: root.drive.capacity - root.drive.free;
+                                selected: root.copy-size;
                             }
                             if root.drive-index >= 0: HorizontalLayout {
-                                spacing: 16px;
-                                VerticalLayout {
+                                Label {
+                                    text: @tr("Free now");
+                                    font-size: Theme.note;
+                                    color: Theme.text-2;
                                     horizontal-stretch: 1;
-                                    alignment: center;
-                                    spacing: 6px;
-                                    Capacity { total: root.drive.capacity; used: root.drive.capacity - root.drive.free; selected: root.copy-size; height: 12px; }
-                                    Label {
-                                        text: root.copy-count == 0 ? @tr("Tick the games you want below") : root.left-after < 0 ? @tr("Not enough space: ") + (-root.left-after).to-fixed(1) + @tr(" GB too much") : root.left-after.to-fixed(1) + @tr(" GB free after copying. Nothing is deleted or replaced.");
-                                        font-size: Theme.note;
-                                        wrap: word-wrap;
-                                        color: root.left-after < 0 ? Theme.error : Theme.text-2;
-                                    }
                                 }
-                                VerticalLayout { alignment: center; Button { label: @tr("Eject"); icon: Icons.eject; clicked => { root.action(Action.eject); } } }
-                                Button {
-                                    height: 50px;
-                                    size: Theme.name;
-                                    primary: true;
-                                    active: root.can-copy;
-                                    icon: Icons.usb;
-                                    tip: "Ctrl+G";
-                                    label: root.copy-count == 0 ? @tr("Copy to USB") : root.copy-count == 1 ? @tr("Copy 1 game") : @tr("Copy ") + root.copy-count + @tr(" games");
-                                    clicked => { root.copy(); }
+
+                                Label {
+                                    text: root.drive.free.to-fixed(1) + " GB";
+                                    font-size: Theme.note;
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    Panel {
-                        vertical-stretch: 1;
-                        clip: true;
+            VerticalLayout {
+                x: root.side + 16px;
+                y: 16px;
+                width: parent.width - self.x - 16px - (root.docked ? 396px : 0px);
+                height: parent.height - self.y - 32px - 16px;
+
+                spacing: 14px;
+
+                if root.notice != "": Panel {
+                    border-color: root.notice-bad ? Theme.error : Theme.accent;
+
+                    HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 16px;
+                        spacing: 12px;
+
                         VerticalLayout {
-                            HorizontalLayout {
-                                height: root.short ? 52px : 64px;
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                spacing: 8px;
-                                for chip in root.filters: VerticalLayout {
-                                    alignment: center;
-                                    Chip { label: chip.label; pad: root.narrow ? 9px : 14px; current: root.current-filter == chip.filter; problem: chip.filter == Filter.problems && root.problem-count > 0; clicked => { root.filter(chip.filter); } }
-                                }
-                                Label { text: root.ticked-here == 0 || root.compact ? "" : root.ticked-here == 1 ? @tr("1 selected") : root.ticked-here + @tr(" selected"); color: Theme.accent; horizontal-alignment: right; horizontal-stretch: 1; }
-                                if root.page == Page.queue && root.active-count > 0: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: root.paused ? @tr("Resume") : @tr("Pause"); bare: !root.wide; icon: root.paused ? Icons.play : Icons.pause; tip: self.label + "  Ctrl+P"; clicked => { root.action(Action.pause); } } }
-                                if root.page == Page.queue && root.problem-count > 0: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: @tr("Retry"); bare: !root.wide; icon: Icons.retry; tip: self.label + "  F5"; clicked => { root.action(Action.retry); } } }
-                                if (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: @tr("Remove"); bare: !root.wide; icon: Icons.trash; tip: self.label + @tr("  Del"); clicked => { root.ask-remove(false); } } }
-                                if root.page == Page.covers: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: @tr("Choose image"); icon: Icons.covers; active: root.current-row >= 0; clicked => { root.action(Action.change-image); } } }
-                                if !root.wide && root.has-details: VerticalLayout { alignment: center; Button { height: 34px; size: Theme.note; label: @tr("Details"); bare: true; icon: Icons.info; tip: @tr("Details  Enter"); clicked => { root.details-open = !root.details-open; } } }
-                                VerticalLayout {
-                                    alignment: center;
-                                    find := Field {
-                                        width: root.wide ? 240px : root.narrow ? 114px : root.compact ? 130px : 170px;
-                                        height: 36px;
-                                        icon: Icons.search;
-                                        placeholder: @tr("Search");
-                                        automation-id: "search";
-                                        tip: "Ctrl+F";
-                                        edited(text) => { root.search(text); }
-                                        accepted => { table.focus(); }
-                                        left => { root.clear-search(); }
-                                    }
-                                }
-                                if root.page == Page.library: VerticalLayout { alignment: center; Button { primary: true; icon: Icons.usb; tip: "Ctrl+G"; label: root.copy-count > 0 ? @tr("Copy ") + root.copy-count + @tr(" to USB") : @tr("Copy to USB"); clicked => { root.copy(); } } }
+                            alignment: center;
+
+                            Icon {
+                                source: root.notice-bad ? Icons.alert : Icons.ready;
+                                tint: root.notice-bad ? Theme.error : Theme.accent;
                             }
-                            Rectangle {
-                                vertical-stretch: 1;
-                                ContextMenuArea {
-                                    enabled: root.rows.length > 0;
-                                    Menu {
-                                        MenuItem { title: @tr("Tick or untick"); activated => { root.tick(root.current-row); } }
-                                        MenuItem { title: @tr("Change cover"); activated => { root.go(Page.covers); } }
-                                        MenuSeparator {}
-                                        MenuItem { title: root.paused ? @tr("Resume all") : @tr("Pause all"); enabled: root.page == Page.queue && root.active-count > 0; activated => { root.action(Action.pause); } }
-                                        MenuItem { title: @tr("Retry all"); enabled: root.page == Page.queue && root.problem-count > 0; activated => { root.action(Action.retry); } }
-                                        MenuItem { title: @tr("Remove from list"); enabled: root.page == Page.queue || root.page == Page.library; activated => { root.ask-remove(true); } }
+                        }
+
+                        Text {
+                            text: root.notice;
+                            color: root.notice-bad ? Theme.error : Theme.accent;
+                            font-size: Theme.body;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            accessible-live-region: polite;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Button {
+                                height: 34px;
+                                size: Theme.note;
+                                label: @tr("Got it");
+                                clicked => { root.notice = ""; }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+
+                    if root.page == Page.settings: Settings {
+                        width: min(parent.width, 900px);
+                        x: 0;
+                        y: 0;
+                        height: self.preferred-height;
+                        folder: root.folder;
+                        options <=> root.options;
+                        save => { root.action(Action.save-options); }
+                        open-folder => { root.action(Action.open-folder); }
+                        change-folder => { root.action(Action.change-folder); }
+                    }
+
+                    if root.page == Page.guide: Guide { }
+
+                    add := Panel {
+                        visible: root.page == Page.queue;
+                        y: 0;
+                        height: root.short ? 60px : 78px;
+
+                        HorizontalLayout {
+                            padding: root.short ? 9px : 14px;
+                            spacing: 12px;
+
+                            links := Field {
+                                horizontal-stretch: 1;
+                                height: root.short ? 42px : 50px;
+                                icon: Icons.link;
+                                placeholder: @tr("Paste your game links here");
+                                accepted => { root.send-links(); }
+                                left => { table.focus(); }
+                            }
+
+                            Button {
+                                height: root.short ? 42px : 50px;
+                                label: links.text != "" ? @tr("Start download") : @tr("Paste link");
+                                tip: links.text != "" ? "Enter" : "Ctrl+V";
+                                icon: links.text != "" ? Icons.download : Icons.link;
+                                clicked => { if (links.text != "") { root.send-links(); } else { root.paste-links(); } }
+                            }
+
+                            Button {
+                                height: root.short ? 42px : 50px;
+                                size: Theme.name;
+                                primary: root.offers.length == 0;
+                                icon: Icons.usb;
+                                tip: "Ctrl+G";
+                                label: root.copy-count > 0 ? @tr("Copy to USB (") + root.copy-count + ")" : @tr("Copy to USB");
+                                clicked => { root.copy(); }
+                            }
+                        }
+                    }
+
+                    list-page := VerticalLayout {
+                        y: root.page == Page.queue ? add.height + root.gap : 0px;
+                        height: parent.height - self.y;
+                        visible: root.listing;
+                        spacing: root.gap;
+
+                        if root.page == Page.queue && root.offers.length > 0 && root.remove-count == 0: Panel {
+                            vertical-stretch: 0;
+                            border-color: Theme.accent;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        Icon {
+                                            source: Icons.download;
+                                            tint: Theme.accent;
+                                        }
                                     }
-                                    table := GameTable {
-                                        rows: root.rows;
-                                        current: root.current-row;
-                                        has-sort: root.has-sort;
-                                        sorted: root.sorted;
-                                        ascending: root.ascending;
-                                        all-ticked: root.rows.length > 0 && root.ticked-here == root.rows.length;
-                                        sort(c) => { root.sort(c); }
-                                        click(i, ctrl, shift) => { root.click(i, ctrl, shift); }
-                                        tick(i) => { root.tick(i); }
-                                        context(i) => { root.context(i); }
-                                        move(delta, shift) => { root.move(delta, shift); }
-                                        tick-all => { root.tick-all(); }
-                                        open => { root.details-open = !root.wide; }
+
+                                    Label {
+                                        text: root.offers.length == 1 ? @tr("A page wants to download this file") : @tr("A page wants to download these ") + root.offers.length + @tr(" files");
+                                        font-size: Theme.name;
+                                        font-weight: 600;
+                                        horizontal-stretch: 1;
+                                        accessible-live-region: polite;
                                     }
                                 }
-                                if root.rows.length == 0: Rectangle {
-                                    background: Theme.panel;
-                                    Scroller {
-                                        VerticalLayout {
-                                            padding: 24px;
-                                            alignment: center;
-                                            spacing: 10px;
+
+                                Scroller {
+                                    height: min(list-of-offers.preferred-height, root.short ? 88px : 132px);
+
+                                    list-of-offers := VerticalLayout {
+                                        padding-right: 14px;
+                                        spacing: 10px;
+                                        for offer in root.offers: VerticalLayout {
                                             Label {
-                                                text: root.page-total > 0 ? @tr("No games match") : root.page == Page.queue ? @tr("Your first game, in four steps") : @tr("There are no games yet");
-                                                font-size: Theme.heading;
+                                                text: offer.site;
                                                 font-weight: 600;
-                                                horizontal-alignment: center;
                                             }
-                                            if root.page-total > 0 || root.page != Page.queue: Label {
-                                                text: root.page-total > 0 ? @tr("Press Esc to clear the search, or choose All.") : @tr("When a game is ready, it shows up here.");
+
+                                            Label {
+                                                text: offer.link;
+                                                font-size: Theme.small;
                                                 color: Theme.text-2;
-                                                horizontal-alignment: center;
                                             }
-                                            if root.page-total == 0 && root.page == Page.queue: Steps { }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: start;
+
+                                    Button {
+                                        label: @tr("Start download");
+                                        primary: true;
+                                        icon: Icons.download;
+                                        clicked => { root.accept-offers(); root.offers = []; }
+                                    }
+
+                                    Button {
+                                        label: @tr("Ignore");
+                                        clicked => { root.offers = []; }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.remove-count > 0: Panel {
+                            vertical-stretch: 0;
+                            border-color: Theme.error;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        Icon {
+                                            source: Icons.trash;
+                                            tint: Theme.error;
+                                        }
+                                    }
+
+                                    Label {
+                                        text: root.remove-count == 1 ? @tr("Remove this game?") : @tr("Remove these ") + root.remove-count + @tr(" games?");
+                                        font-size: Theme.name;
+                                        font-weight: 600;
+                                        horizontal-stretch: 1;
+                                        accessible-live-region: polite;
+                                    }
+                                }
+
+                                Scroller {
+                                    height: min(names-to-remove.preferred-height, root.short ? 62px : 92px);
+
+                                    names-to-remove := VerticalLayout {
+                                        padding-right: 14px;
+
+                                        Text {
+                                            text: root.remove-names;
+                                            font-size: Theme.body;
+                                            font-weight: 600;
+                                            wrap: word-wrap;
+                                            color: Theme.text;
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: @tr("Deleting the files frees space on this computer. What is already on the USB is not touched.");
+                                    color: Theme.text-2;
+                                    wrap: word-wrap;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: start;
+
+                                    Button {
+                                        label: @tr("Only from the list");
+                                        clicked => { root.remove(Action.remove); }
+                                    }
+
+                                    Button {
+                                        label: @tr("Delete the files");
+                                        icon: Icons.trash;
+                                        clicked => { root.remove(Action.delete-files); }
+                                    }
+
+                                    Button {
+                                        label: @tr("Cancel");
+                                        tip: "Esc";
+                                        init => { self.focus(); }
+                                        clicked => { root.close-remove(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.page == Page.queue && root.locked-name != "" && root.offers.length == 0 && root.remove-count == 0: Panel {
+                            border-color: Theme.error;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 10px;
+
+                                Label {
+                                    text: root.locked-status + ": " + root.locked-name;
+                                    font-weight: 600;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+
+                                    Field {
+                                        text <=> root.password;
+                                        horizontal-stretch: 1;
+                                        icon: Icons.lock;
+                                        placeholder: @tr("File password (usually on the page where you got the link)");
+                                        accepted => { root.send-password(); }
+                                        left => { table.focus(); }
+                                    }
+
+                                    Button {
+                                        label: @tr("Extract");
+                                        active: root.password != "";
+                                        clicked => { root.send-password(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.page == Page.usb && root.copying: Panel {
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+
+                                    Label {
+                                        text: root.copy-text;
+                                        font-size: Theme.heading;
+                                        font-weight: 600;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    Label {
+                                        text: round(root.copy-progress * 100) + "%";
+                                        font-size: Theme.heading;
+                                        font-weight: 600;
+                                        color: Theme.accent;
+                                    }
+                                }
+
+                                Bar {
+                                    value: root.copy-progress;
+                                    height: 12px;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+
+                                    Label {
+                                        text: @tr("Do not remove the USB until it finishes.");
+                                        color: Theme.text-2;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    Button {
+                                        label: @tr("Cancel");
+                                        clicked => { root.action(Action.cancel-copy); }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.page == Page.usb && !root.copying: Panel {
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+
+                                Label {
+                                    text: root.drives.length == 0 ? @tr("Connect a USB drive") : @tr("Where do I copy the games?");
+                                    font-size: Theme.heading;
+                                    font-weight: 600;
+                                }
+
+                                if root.drives.length == 0: Text {
+                                    text: @tr("It has to be formatted as FAT32. Nothing it holds will be deleted or replaced.");
+                                    color: Theme.text-2;
+                                    wrap: word-wrap;
+                                }
+                                if root.drives.length > 0: HorizontalLayout {
+                                    spacing: 12px;
+                                    for item[i] in root.drives: DriveCard {
+                                        horizontal-stretch: 1;
+                                        preferred-width: 0px;
+                                        drive: item;
+                                        current: root.drive-index == i;
+                                        clicked => { root.pick-drive(i); }
+                                    }
+                                }
+                                if root.drive-index >= 0: HorizontalLayout {
+                                    spacing: 16px;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 6px;
+
+                                        Capacity {
+                                            total: root.drive.capacity;
+                                            used: root.drive.capacity - root.drive.free;
+                                            selected: root.copy-size;
+                                            height: 12px;
+                                        }
+
+                                        Label {
+                                            text: root.copy-count == 0 ? @tr("Tick the games you want below") : root.left-after < 0 ? @tr("Not enough space: ") + (-root.left-after).to-fixed(1) + @tr(" GB too much") : root.left-after.to-fixed(1) + @tr(" GB free after copying. Nothing is deleted or replaced.");
+                                            font-size: Theme.note;
+                                            wrap: word-wrap;
+                                            color: root.left-after < 0 ? Theme.error : Theme.text-2;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        Button {
+                                            label: @tr("Eject");
+                                            icon: Icons.eject;
+                                            clicked => { root.action(Action.eject); }
+                                        }
+                                    }
+
+                                    Button {
+                                        height: 50px;
+                                        size: Theme.name;
+                                        primary: true;
+                                        active: root.can-copy;
+                                        icon: Icons.usb;
+                                        tip: "Ctrl+G";
+                                        label: root.copy-count == 0 ? @tr("Copy to USB") : root.copy-count == 1 ? @tr("Copy 1 game") : @tr("Copy ") + root.copy-count + @tr(" games");
+                                        clicked => { root.copy(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Panel {
+                            vertical-stretch: 1;
+                            clip: true;
+
+                            VerticalLayout {
+                                HorizontalLayout {
+                                    height: root.short ? 52px : 64px;
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 8px;
+                                    for chip in root.filters: VerticalLayout {
+                                        alignment: center;
+
+                                        Chip {
+                                            label: chip.label;
+                                            pad: root.narrow ? 9px : 14px;
+                                            current: root.current-filter == chip.filter;
+                                            problem: chip.filter == Filter.problems && root.problem-count > 0;
+                                            clicked => { root.filter(chip.filter); }
+                                        }
+                                    }
+                                    Label {
+                                        text: root.ticked-here == 0 || root.compact ? "" : root.ticked-here == 1 ? @tr("1 selected") : root.ticked-here + @tr(" selected");
+                                        color: Theme.accent;
+                                        horizontal-alignment: right;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    if root.page == Page.queue && root.active-count > 0: VerticalLayout {
+                                        alignment: center;
+
+                                        Button {
+                                            height: 34px;
+                                            size: Theme.note;
+                                            label: root.paused ? @tr("Resume") : @tr("Pause");
+                                            bare: !root.wide;
+                                            icon: root.paused ? Icons.play : Icons.pause;
+                                            tip: self.label + "  Ctrl+P";
+                                            clicked => { root.action(Action.pause); }
+                                        }
+                                    }
+                                    if root.page == Page.queue && root.problem-count > 0: VerticalLayout {
+                                        alignment: center;
+
+                                        Button {
+                                            height: 34px;
+                                            size: Theme.note;
+                                            label: @tr("Retry");
+                                            bare: !root.wide;
+                                            icon: Icons.retry;
+                                            tip: self.label + "  F5";
+                                            clicked => { root.action(Action.retry); }
+                                        }
+                                    }
+                                    if (root.page == Page.queue || root.page == Page.library) && root.ticked-here > 0: VerticalLayout {
+                                        alignment: center;
+
+                                        Button {
+                                            height: 34px;
+                                            size: Theme.note;
+                                            label: @tr("Remove");
+                                            bare: !root.wide;
+                                            icon: Icons.trash;
+                                            tip: self.label + @tr("  Del");
+                                            clicked => { root.ask-remove(false); }
+                                        }
+                                    }
+                                    if root.page == Page.covers: VerticalLayout {
+                                        alignment: center;
+
+                                        Button {
+                                            height: 34px;
+                                            size: Theme.note;
+                                            label: @tr("Choose image");
+                                            icon: Icons.covers;
+                                            active: root.current-row >= 0;
+                                            clicked => { root.action(Action.change-image); }
+                                        }
+                                    }
+                                    if !root.wide && root.has-details: VerticalLayout {
+                                        alignment: center;
+
+                                        Button {
+                                            height: 34px;
+                                            size: Theme.note;
+                                            label: @tr("Details");
+                                            bare: true;
+                                            icon: Icons.info;
+                                            tip: @tr("Details  Enter");
+                                            clicked => { root.details-open = !root.details-open; }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        find := Field {
+                                            width: root.wide ? 240px : root.narrow ? 114px : root.compact ? 130px : 170px;
+                                            height: 36px;
+                                            icon: Icons.search;
+                                            placeholder: @tr("Search");
+                                            automation-id: "search";
+                                            tip: "Ctrl+F";
+                                            edited(text) => { root.search(text); }
+                                            accepted => { table.focus(); }
+                                            left => { root.clear-search(); }
+                                        }
+                                    }
+
+                                    if root.page == Page.library: VerticalLayout {
+                                        alignment: center;
+
+                                        Button {
+                                            primary: true;
+                                            icon: Icons.usb;
+                                            tip: "Ctrl+G";
+                                            label: root.copy-count > 0 ? @tr("Copy ") + root.copy-count + @tr(" to USB") : @tr("Copy to USB");
+                                            clicked => { root.copy(); }
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    vertical-stretch: 1;
+
+                                    ContextMenuArea {
+                                        enabled: root.rows.length > 0;
+
+                                        Menu {
+                                            MenuItem {
+                                                title: @tr("Tick or untick");
+                                                activated => { root.tick(root.current-row); }
+                                            }
+
+                                            MenuItem {
+                                                title: @tr("Change cover");
+                                                activated => { root.go(Page.covers); }
+                                            }
+
+                                            MenuSeparator { }
+
+                                            MenuItem {
+                                                title: root.paused ? @tr("Resume all") : @tr("Pause all");
+                                                enabled: root.page == Page.queue && root.active-count > 0;
+                                                activated => { root.action(Action.pause); }
+                                            }
+
+                                            MenuItem {
+                                                title: @tr("Retry all");
+                                                enabled: root.page == Page.queue && root.problem-count > 0;
+                                                activated => { root.action(Action.retry); }
+                                            }
+
+                                            MenuItem {
+                                                title: @tr("Remove from list");
+                                                enabled: root.page == Page.queue || root.page == Page.library;
+                                                activated => { root.ask-remove(true); }
+                                            }
+                                        }
+
+                                        table := GameTable {
+                                            rows: root.rows;
+                                            current: root.current-row;
+                                            has-sort: root.has-sort;
+                                            sorted: root.sorted;
+                                            ascending: root.ascending;
+                                            all-ticked: root.rows.length > 0 && root.ticked-here == root.rows.length;
+                                            sort(c) => { root.sort(c); }
+                                            click(i, ctrl, shift) => { root.click(i, ctrl, shift); }
+                                            tick(i) => { root.tick(i); }
+                                            context(i) => { root.context(i); }
+                                            move(delta, shift) => { root.move(delta, shift); }
+                                            tick-all => { root.tick-all(); }
+                                            open => { root.details-open = !root.wide; }
+                                        }
+                                    }
+
+                                    if root.rows.length == 0: Rectangle {
+                                        background: Theme.panel;
+
+                                        Scroller {
+                                            VerticalLayout {
+                                                padding: 24px;
+                                                alignment: center;
+                                                spacing: 10px;
+
+                                                Label {
+                                                    text: root.page-total > 0 ? @tr("No games match") : root.page == Page.queue ? @tr("Your first game, in four steps") : @tr("There are no games yet");
+                                                    font-size: Theme.heading;
+                                                    font-weight: 600;
+                                                    horizontal-alignment: center;
+                                                }
+
+                                                if root.page-total > 0 || root.page != Page.queue: Label {
+                                                    text: root.page-total > 0 ? @tr("Press Esc to clear the search, or choose All.") : @tr("When a game is ready, it shows up here.");
+                                                    color: Theme.text-2;
+                                                    horizontal-alignment: center;
+                                                }
+                                                if root.page-total == 0 && root.page == Page.queue: Steps { }
+                                            }
                                         }
                                     }
                                 }
@@ -604,47 +1149,67 @@ export component App inherits Window {
                     }
                 }
             }
-        }
 
-        // Details: beside the list when it fits, over it when it does not
-        if root.has-details && (root.docked || root.details-open): Details {
-            x: parent.width - self.width - 16px;
-            y: 16px;
-            width: 380px;
-            height: parent.height - self.y - 48px;
-            detail: root.detail;
-            case-a: root.case-a;
-            case-b: root.case-b;
-            show-b: root.show-b;
-            closable: !root.docked;
-            action: root.page == Page.covers ? @tr("Choose image") : @tr("Cover");
-            act => { if (root.page == Page.covers) { root.action(Action.change-image); } else { root.go(Page.covers); } }
-            open => { root.action(Action.open-game); }
-            close => { root.details-open = false; table.focus(); }
-        }
+            if root.has-details && (root.docked || root.details-open): Details {
+                x: parent.width - self.width - 16px;
+                y: 16px;
+                width: 380px;
+                height: parent.height - self.y - 48px;
+                detail: root.detail;
+                case-a: root.case-a;
+                case-b: root.case-b;
+                show-b: root.show-b;
+                closable: !root.docked;
+                action: root.page == Page.covers ? @tr("Choose image") : @tr("Cover");
+                act => { if (root.page == Page.covers) { root.action(Action.change-image); } else { root.go(Page.covers); } }
+                open => { root.action(Action.open-game); }
+                close => { root.details-open = false; table.focus(); }
+            }
 
-        // Status bar
-        Rectangle {
-            x: 0;
-            y: parent.height - 32px;
-            width: 100%;
-            height: 32px;
-            background: Theme.bar;
-            Rectangle { y: 0; height: 1px; background: Theme.line; }
-            HorizontalLayout {
-                padding-left: 18px;
-                padding-right: 18px;
-                Label { text: root.activity; font-size: Theme.small; color: Theme.text-2; horizontal-stretch: 1; }
-                Label { text: root.disk; font-size: Theme.small; color: Theme.text-2; }
+            Rectangle {
+                x: 0;
+                y: parent.height - 32px;
+                width: 100%;
+                height: 32px;
+                background: Theme.bar;
+
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.line;
+                }
+
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+
+                    Label {
+                        text: root.activity;
+                        font-size: Theme.small;
+                        color: Theme.text-2;
+                        horizontal-stretch: 1;
+                    }
+
+                    Label {
+                        text: root.disk;
+                        font-size: Theme.small;
+                        color: Theme.text-2;
+                    }
+                }
+            }
+
+            if drop.has-drag: Rectangle {
+                background: Theme.window;
+                opacity: 0.9;
+                border-width: 4px;
+                border-color: Theme.accent;
+
+                Label {
+                    text: @tr("Drop the links to add them");
+                    color: Theme.accent;
+                    font-size: Theme.title;
+                    font-weight: 600;
+                }
             }
         }
-
-        if drop.has-drag: Rectangle {
-            background: Theme.window;
-            opacity: 0.9;
-            border-width: 4px;
-            border-color: Theme.accent;
-            Label { text: @tr("Drop the links to add them"); color: Theme.accent; font-size: Theme.title; font-weight: 600; }
-        }
     }
-}

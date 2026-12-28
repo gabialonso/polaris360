@@ -29,6 +29,14 @@ impl Drop for Dir {
     }
 }
 
+/* =============================================================================================
+ * Building an ISO
+ * ---------------------------------------------------------------------------------------------
+ * Sparse: the descriptor at sector 0x20, the root table at 33 and the executable at 40, with a
+ * distinct mark every 64 KiB to catch blocks out of order. In a table each entry is the right
+ * child of the previous one.
+ * =========================================================================================== */
+
 fn write_at(mut file: &File, data: &[u8], offset: u64) {
     file.seek(SeekFrom::Start(offset)).unwrap();
     file.write_all(data).unwrap();
@@ -44,7 +52,6 @@ fn entry(sector: u32, size: u32, attributes: u8, name: &str) -> Vec<u8> {
     e
 }
 
-/// Directory table where each entry is the right child of the previous one.
 fn table(entries: &[Vec<u8>]) -> Vec<u8> {
     let mut table = Vec::new();
     for (i, entry) in entries.iter().enumerate() {
@@ -58,7 +65,6 @@ fn table(entries: &[Vec<u8>]) -> Vec<u8> {
     table
 }
 
-/// Sparse XDVDFS ISO: descriptor at sector 0x20, root table at 33 and executable at 40.
 fn build_iso(path: &Path, root: u64, len: u64, table: &[u8], exe: &[u8]) {
     let iso = File::options()
         .read(true)
@@ -67,7 +73,6 @@ fn build_iso(path: &Path, root: u64, len: u64, table: &[u8], exe: &[u8]) {
         .open(path)
         .unwrap();
     iso.set_len(root + len).unwrap();
-    // A distinct mark every 64 KiB to catch out-of-order blocks.
     for offset in (0x20000..len - 8).step_by(0x10000) {
         write_at(&iso, &offset.to_le_bytes(), root + offset);
     }
@@ -122,7 +127,12 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// Recomputes every hash without `iso2god` and compares the data with the ISO.
+/* =============================================================================================
+ * Checking a GOD
+ * ---------------------------------------------------------------------------------------------
+ * Recomputes every hash without `iso2god` and compares the data with the ISO.
+ * =========================================================================================== */
+
 fn verify(iso: &Path, root: u64, out: &Path, header: &Path, used: u64, part_count: usize) {
     let kind = out.join("FFED0001/00007000");
     assert_eq!(header, kind.join("1234ABCD"));
@@ -224,6 +234,13 @@ fn existing_destination_is_never_touched() {
     assert!(names(&empty).is_empty());
 }
 
+/* =============================================================================================
+ * Corrupt images
+ * ---------------------------------------------------------------------------------------------
+ * They include what makes iso2god overflow or recurse forever: a certificate before the base
+ * address, a folder that points at the root table, loops and folders that double at each level.
+ * =========================================================================================== */
+
 #[test]
 fn invalid_iso_is_an_error_and_writes_nothing() {
     let dir = Dir::new("invalid");
@@ -241,7 +258,6 @@ fn invalid_iso_is_an_error_and_writes_nothing() {
         b"JUNK",
     );
     build_game(&path("truncated"), 0, 1 << 20, 2 << 20);
-    // Certificate before the base address: the subtraction overflows in iso2god.
     let mut xbe = b"XBEH".to_vec();
     xbe.resize(0x200, 0);
     xbe[0x104] = 1;
@@ -252,7 +268,6 @@ fn invalid_iso_is_an_error_and_writes_nothing() {
         &entry(40, 0x200, 0x20, "default.xbe"),
         &xbe,
     );
-    // A directory pointing at the root table: infinite recursion in iso2god.
     build_iso(
         &path("cycle"),
         0,
@@ -261,7 +276,6 @@ fn invalid_iso_is_an_error_and_writes_nothing() {
         &[],
     );
 
-    // The missing data belongs to a file listed after an empty one.
     let after_empty = table(&[
         entry(40, 0x1000, 0x20, "default.xex"),
         entry(0, 0, 0x20, "empty"),
@@ -315,7 +329,6 @@ fn looping_entries_are_rejected() {
     let dir = Dir::new("loop");
     let iso = dir.0.join("game.iso");
     let mut table = table(&[entry(40, 1, 0x20, "a"), entry(40, 1, 0x20, "b")]);
-    // The second entry is its own left child.
     table[16..18].copy_from_slice(&4u16.to_le_bytes());
     build_iso(&iso, 0, 1 << 20, &table, &[]);
     assert_rejected(&iso, &dir.0.join("god"), "loop");
@@ -325,11 +338,17 @@ fn looping_entries_are_rejected() {
 fn too_many_entries_are_rejected() {
     let dir = Dir::new("many");
     let iso = dir.0.join("game.iso");
-    // Both folders are the root itself, so every level doubles the entries.
     let table = table(&[entry(33, 0x800, 0x10, "a"), entry(33, 0x800, 0x10, "b")]);
     build_iso(&iso, 0, 1 << 20, &table, &[]);
     assert_rejected(&iso, &dir.0.join("god"), "too many");
 }
+
+/* =============================================================================================
+ * Extracting to a folder
+ * ---------------------------------------------------------------------------------------------
+ * A failure midway is forced with a path that barely fits in PATH_MAX, which Windows does not
+ * have.
+ * =========================================================================================== */
 
 #[test]
 fn executable_listed_after_an_empty_file_is_found() {
@@ -351,7 +370,6 @@ fn extracts_every_file_and_folder() {
     let dir = Dir::new("extract");
     let (iso, out) = (dir.0.join("game.iso"), dir.0.join("game"));
     let exe = xex();
-    // A real tree: "media" at the root, with children on both sides.
     let mut root = [
         entry(50, 0x800, 0x10, "media"),
         entry(40, exe.len() as u32, 0x20, "Default.xex"),
@@ -450,14 +468,12 @@ fn files_larger_than_the_iso_in_total_are_rejected() {
     assert!(!out.exists());
 }
 
-// Relies on PATH_MAX, which Windows does not have.
 #[cfg(unix)]
 #[test]
 fn failure_midway_reports_the_incomplete_folder() {
     let dir = Dir::new("midway");
     let iso = dir.0.join("game.iso");
     build_game(&iso, 0, 1 << 20, 0x1000);
-    // The path barely fits in PATH_MAX (4096): the folder can be created, its contents cannot.
     let padding = "/.".repeat((4082 - dir.0.as_os_str().len()) / 2);
     let out = PathBuf::from(format!("{}{padding}/god", dir.0.display()));
 
@@ -470,7 +486,12 @@ fn failure_midway_reports_the_incomplete_folder() {
     }
 }
 
-/// Minimal STFS header; offsets come from Free60.
+/* =============================================================================================
+ * Detection
+ * ---------------------------------------------------------------------------------------------
+ * Minimal STFS headers, with offsets from Free60. Paths are compared with `/` on every system.
+ * =========================================================================================== */
+
 fn container(magic: &[u8; 4], content_type: u32, display: &str, title: &str) -> Vec<u8> {
     let mut header = vec![0; 0xb000];
     let mut put = |at: usize, bytes: &[u8]| header[at..at + bytes.len()].copy_from_slice(bytes);
@@ -500,7 +521,6 @@ fn write(path: PathBuf, data: &[u8]) {
     fs::write(path, data).unwrap();
 }
 
-/// Paths relative to `dir`, with `/` on every system, sorted.
 fn found(dir: &Path) -> Vec<(String, Detected)> {
     let mut found: Vec<_> = detect(dir)
         .unwrap()
@@ -541,7 +561,6 @@ fn detects_every_kind_by_content() {
     );
     write(path("dlc/pirs"), &container(b"PIRS", 0xb0000, "", "Game"));
     write(path("dlc/con"), &container(b"CON ", 1, "", ""));
-    // GOD header without its .data folder.
     write(path("dlc/stray"), &container(b"LIVE", 0x7000, "", ""));
 
     let god = "god/FFED0001/00007000/1234ABCD";
@@ -599,7 +618,6 @@ fn bad_files_do_not_stop_detection() {
     write(path("a/text"), "LIVE on air ".repeat(1000).as_bytes());
     write(path("b/default.xex"), b"JUNK");
     write(path("b/child/dlc"), &good);
-    // Claims billions of fields.
     let mut fields = xex();
     fields[0x14..0x18].copy_from_slice(&u32::MAX.to_be_bytes());
     write(path("c/default.xex"), &fields);
@@ -625,7 +643,14 @@ fn bad_files_do_not_stop_detection() {
     assert!(detect(&path("missing")).is_err());
 }
 
-/// Manual, read-only: `POLARIS_DIR=<folder> cargo test -p polaris-xbox -- --ignored --nocapture`
+/* =============================================================================================
+ * With real files, by hand
+ * ---------------------------------------------------------------------------------------------
+ * Read-only: POLARIS_DIR=<folder> cargo test -p polaris-xbox -- --ignored --nocapture
+ * With an executable: POLARIS_XEX=<default.xex>, and POLARIS_ISO2GOD=<original binary> to
+ * compare the output byte by byte.
+ * =========================================================================================== */
+
 #[test]
 #[ignore = "needs a real folder"]
 fn real_dir() {
@@ -633,8 +658,6 @@ fn real_dir() {
     println!("{:#?}", detect(Path::new(&dir)).unwrap());
 }
 
-/// Manual: `POLARIS_XEX=<default.xex> cargo test -p polaris-xbox -- --ignored --nocapture`
-/// With `POLARIS_ISO2GOD=<original binary>` it also compares the output byte by byte.
 #[test]
 #[ignore = "needs a real XEX"]
 fn real_xex() {

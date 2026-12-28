@@ -1,3 +1,10 @@
+/* =============================================================================================
+ * Game lists
+ * ---------------------------------------------------------------------------------------------
+ * Order, filters, ticks and removal, apart from the window. Rows are positions on screen; games
+ * are indexes in the list.
+ * =========================================================================================== */
+
 use crate::{Column, Filter, Page, State};
 use std::{
     cmp::Ordering,
@@ -5,21 +12,21 @@ use std::{
     path::PathBuf,
 };
 
-/// One game, as the window needs it.
+/* =============================================================================================
+ * Games and views
+ * ---------------------------------------------------------------------------------------------
+ * Sizes are in GB and only for display.
+ * =========================================================================================== */
+
 #[derive(Clone, Default)]
 pub struct Game {
-    /// Same game after the list is read again.
     pub key: String,
-    /// Folder of its download.
     pub dir: PathBuf,
     pub path: PathBuf,
-    /// Needs a password.
     pub locked: bool,
-    /// The engine's own words when something fails.
     pub message: String,
     pub name: String,
     pub title_id: String,
-    /// GB, for display only.
     pub size: f32,
     pub format: &'static str,
     pub step: i32,
@@ -33,7 +40,6 @@ pub struct Game {
     pub in_library: bool,
     pub on_usb: bool,
     pub thumb: slint::Image,
-    /// Encoded picture of the 3D case; empty without a cover.
     pub case: slint::Image,
 }
 
@@ -45,18 +51,23 @@ struct View {
     anchor: Option<usize>,
 }
 
-/// Order, filters and ticks of the game lists. Rows are positions on screen; games are indexes in `games`.
 #[derive(Default)]
 pub struct Table {
     pub games: Vec<Game>,
     pub rows: Vec<usize>,
     pub ticked: BTreeSet<usize>,
-    /// Downloads that the user is about to remove.
     pub removing: BTreeSet<PathBuf>,
     pub page: Page,
     search: String,
     views: [View; 6],
 }
+
+/* =============================================================================================
+ * Pages and filters
+ * ---------------------------------------------------------------------------------------------
+ * Reading the list again keeps the ticks and the current game where they were, and changing
+ * page keeps the same game in front if it is there too.
+ * =========================================================================================== */
 
 impl Table {
     pub fn new(games: Vec<Game>) -> Self {
@@ -75,7 +86,6 @@ impl Table {
         &mut self.views[self.page as usize]
     }
 
-    /// Keeps the same game in front when another page also lists it.
     pub fn open(&mut self, page: Page) {
         let current = self.current();
         self.page = page;
@@ -86,7 +96,6 @@ impl Table {
         self.refresh();
     }
 
-    /// Replaces the whole list, keeping ticks and current games where they were.
     pub fn set_games(&mut self, games: Vec<Game>) {
         let new: HashMap<_, _> = games
             .iter()
@@ -143,7 +152,6 @@ impl Table {
         self.games.iter().filter(shown).count()
     }
 
-    /// Ticked games a batch action reaches: only the ones the user can see.
     pub fn ticked_here(&self) -> usize {
         self.rows.iter().filter(|g| self.ticked.contains(g)).count()
     }
@@ -176,7 +184,14 @@ impl Table {
         self.rows.iter().position(|&g| Some(g) == game)
     }
 
-    /// Makes a row the current one. Ctrl ticks it too; Shift ticks everything since the last plain click.
+    /* =========================================================================================
+     * Selection
+     * -----------------------------------------------------------------------------------------
+     * A click makes a row current; Ctrl also ticks it and Shift ticks everything since the last
+     * plain click. Batch actions reach only the games the user can see. Removing names every
+     * game that goes away, since a download can hold several.
+     * ======================================================================================= */
+
     pub fn click(&mut self, row: usize, ctrl: bool, shift: bool) {
         let Some(&game) = self.rows.get(row) else {
             return;
@@ -205,7 +220,6 @@ impl Table {
         }
     }
 
-    /// Ticks every visible row, or clears them when all are ticked.
     pub fn tick_all(&mut self) {
         if self.ticked_here() == self.rows.len() {
             self.ticked.retain(|g| !self.rows.contains(g));
@@ -214,7 +228,6 @@ impl Table {
         }
     }
 
-    /// Asks about the ticked games or, from the menu of a row that is not ticked, about that one.
     pub fn ask_remove(&mut self, menu: bool) {
         let ticked = |g: &&usize| self.ticked.contains(g);
         let one = self.current().filter(|g| menu && !self.ticked.contains(g));
@@ -225,7 +238,6 @@ impl Table {
         self.removing = games.iter().map(|&g| self.games[g].dir.clone()).collect();
     }
 
-    /// Every game that goes away: a download can hold more than one.
     pub fn to_remove(&self) -> impl Iterator<Item = &Game> {
         self.games.iter().filter(|g| self.removing.contains(&g.dir))
     }
@@ -407,7 +419,6 @@ mod tests {
         t.ask_remove(true);
         assert_eq!(names(&t), ["delta", "Bravo"]);
 
-        // Two games in one download go away together, and the question follows the list.
         let mut games = t.games.clone();
         games[1].dir = "delta".into();
         games.remove(3);

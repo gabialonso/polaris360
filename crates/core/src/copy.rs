@@ -1,4 +1,8 @@
-//! Where each game goes on the drive, following the layout Aurora scans.
+/* =============================================================================================
+ * Places on the drive
+ * ---------------------------------------------------------------------------------------------
+ * Where each game and cover goes, following the layout Aurora scans.
+ * =========================================================================================== */
 
 use std::{
     fs::{self, File},
@@ -10,12 +14,16 @@ use anyhow::{Context, Result, bail};
 
 use crate::Game;
 
-/// Limit of FATX, the console's file system.
+/* =============================================================================================
+ * Destinations
+ * ---------------------------------------------------------------------------------------------
+ * Names are cut to 42 characters, the limit of FATX, the file system of the console. The header
+ * of a container goes last: without it the console ignores an unfinished copy. Covers go next
+ * to each other, to be installed by hand.
+ * =========================================================================================== */
+
 const MAX_NAME: usize = 42;
 
-/// What to copy and its place on the drive. `group` names games that have no name of their own.
-///
-/// The header of a container goes last: without it the console ignores an unfinished copy.
 pub fn destinations(game: &Game, group: &str) -> Result<Vec<(PathBuf, PathBuf)>> {
     let file_name = game.path.file_name().context("the game has no name")?;
     match game.kind.as_str() {
@@ -52,7 +60,6 @@ pub fn destinations(game: &Game, group: &str) -> Result<Vec<(PathBuf, PathBuf)>>
     }
 }
 
-/// Next to the other covers, to be installed by hand.
 pub fn cover_destination(game: &Game, group: &str) -> PathBuf {
     let id = format!("{:08X}", game.title_id);
     let name = folder_name(game.name.as_deref().unwrap_or(group));
@@ -60,7 +67,12 @@ pub fn cover_destination(game: &Game, group: &str) -> PathBuf {
     PathBuf::from(format!("Caratulas/{} ({id})/GC{id}.asset", name.trim_end()))
 }
 
-/// Whether everything is already at `root`, by name and size.
+/* =============================================================================================
+ * What is already there
+ * ---------------------------------------------------------------------------------------------
+ * Compared by name and size, not by content.
+ * =========================================================================================== */
+
 pub fn is_on(parts: &[(PathBuf, PathBuf)], root: &Path) -> bool {
     parts.iter().all(|(from, to)| same(from, &root.join(to)))
 }

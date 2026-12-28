@@ -1,5 +1,13 @@
-# Builds the Flatpak. From the root of the repository:
+# ============================================================================================
+# Flatpak
+# --------------------------------------------------------------------------------------------
+# From the root of the repository:
 #   flatpak run org.flatpak.Builder --user --install --force-clean --state-dir=target/flatpak-state target/flatpak packaging/io.github.gabialonso.polaris360.yml
+# UDisks lists, mounts and ejects the drives, which desktops mount under /run/media and /media. The
+# official 7-Zip reads RAR, so unar is not needed. Cargo downloads the crates while it builds;
+# Cargo.lock holds their checksums.
+# ============================================================================================
+
 id: io.github.gabialonso.polaris360
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
@@ -13,7 +21,6 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
-  # Where desktops mount drives. UDisks lists, mounts and ejects them.
   - --filesystem=/run/media
   - --filesystem=/media
   - --filesystem=/mnt
@@ -32,8 +39,6 @@ modules:
       - type: archive
         url: https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz
         sha256: 60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b
-
-  # The official one reads RAR, so unar is not needed.
   - name: 7zip
     buildsystem: simple
     build-commands:
@@ -51,7 +56,6 @@ modules:
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin
       build-args:
-        # Cargo downloads the crates; Cargo.lock holds their checksums.
         - --share=network
     build-commands:
       - cargo build --release --locked

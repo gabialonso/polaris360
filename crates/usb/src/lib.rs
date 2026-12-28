@@ -1,4 +1,10 @@
-//! Lists USB drives and makes verified copies to FAT32.
+/* =============================================================================================
+ * USB drives
+ * ---------------------------------------------------------------------------------------------
+ * Lists them and makes verified copies to FAT32. The file system is `FAT32`, `FAT16` or `FAT12`
+ * for FAT, and otherwise the name the system gives. Writing and verifying count half each: the
+ * progress is complete only once everything is verified.
+ * =========================================================================================== */
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -17,7 +23,6 @@ pub struct Drive {
     pub device: String,
     pub label: Option<String>,
     pub mount: Option<PathBuf>,
-    /// `FAT32`, `FAT16` or `FAT12` for FAT; otherwise the name UDisks gives (`ext4`, `exfat`).
     pub fs: String,
     pub size: u64,
     pub free: Option<u64>,
@@ -26,15 +31,18 @@ pub struct Drive {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Progress {
-    /// Writing and verifying count half each: it reaches `total` only once everything is verified.
     pub done: u64,
     pub total: u64,
-    /// Bytes per second for the last block, measured against the drive.
     pub speed: u64,
     pub verifying: bool,
 }
 
-/// Until the copy is written for this system: no drive is offered, so nothing can be written.
+/* =============================================================================================
+ * Systems without a copy yet
+ * ---------------------------------------------------------------------------------------------
+ * No drive is offered, so nothing can be written.
+ * =========================================================================================== */
+
 #[cfg(not(target_os = "linux"))]
 mod missing {
     use std::path::Path;

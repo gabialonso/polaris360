@@ -1,3 +1,11 @@
+/* =============================================================================================
+ * Aurora covers
+ * ---------------------------------------------------------------------------------------------
+ * Turns an image into the two files Aurora can take a cover from: `GC<TitleID>.asset` and
+ * `User/Import/<TitleID>/cover.png`. The asset uses DXT, the default of AuroraAssetEditor.
+ * Nothing is overwritten, and a failed write removes only what it created.
+ * =========================================================================================== */
+
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -7,9 +15,7 @@ use aurora_asset::{AssetFile, AssetSlot, Compression, encode};
 use aurora_image::{ExportFormat, ImageTarget, decode_image, encoder_pixels, fit_to_target};
 
 pub struct CoverFiles {
-    /// `GC<TitleID>.asset`
     pub asset: PathBuf,
-    /// `User/Import/<TitleID>/cover.png`
     pub import_png: PathBuf,
 }
 
@@ -17,7 +23,6 @@ pub fn make_cover(image: &[u8], title_id: u32, out_dir: &Path) -> anyhow::Result
     let pixels = fit_to_target(decode_image(image, None)?, ImageTarget::Cover, true);
     let png = ExportFormat::Png.encode(&pixels)?;
     let mut asset = AssetFile::new();
-    // Dxt: AuroraAssetEditor's default ("Use Compression" on).
     let texture = encode(&encoder_pixels(&pixels), Compression::Dxt)?;
     asset.set(AssetSlot::Cover, Some(texture));
 
@@ -36,7 +41,6 @@ pub fn make_cover(image: &[u8], title_id: u32, out_dir: &Path) -> anyhow::Result
     Ok(files)
 }
 
-/// Fails if `path` already exists; if the write fails, removes only what it created.
 fn write_new(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let mut file =
         File::create_new(path).with_context(|| format!("could not create {}", path.display()))?;
@@ -46,6 +50,12 @@ fn write_new(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/* =============================================================================================
+ * Tests
+ * ---------------------------------------------------------------------------------------------
+ * A 300x450 image with one color per quadrant forces a resize and shows whether it is right.
+ * =========================================================================================== */
 
 #[cfg(test)]
 mod tests {
@@ -62,7 +72,6 @@ mod tests {
         ((675, 450), [230, 220, 90, 255]),
     ];
 
-    /// A new folder per test, removed at the end.
     struct TempDir(PathBuf);
 
     impl TempDir {
@@ -80,7 +89,6 @@ mod tests {
         }
     }
 
-    /// 300x450, one color per quadrant: forces a resize.
     fn source_png() -> Vec<u8> {
         let image = RgbaImage::from_fn(300, 450, |x, y| {
             Rgba(QUADRANTS[(x / 150 + 2 * (y / 225)) as usize].1)

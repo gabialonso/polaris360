@@ -1,4 +1,8 @@
-# Tests what is recorded, without any window: pwsh tests/ui/trace.tests.ps1
+<# ============================================================================================
+   Tests of the trace
+   --------------------------------------------------------------------------------------------
+   Without any window, on any system: pwsh tests/ui/trace.tests.ps1
+   ============================================================================================ #>
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'Trace.psm1') -Force
@@ -19,8 +23,6 @@ try {
     Assert ((& $read).steps.Count -eq 0) 'a trace starts empty'
     $value = Invoke-Step 'click' 'Name=Ñandú' { Start-Sleep -Milliseconds 30; 'value' }
     Assert ($value -eq 'value') 'a step returns only what its body returns'
-
-    # Saved already, without waiting for the end.
     $trace = & $read
     $step = $trace.steps[0]
     Assert ($trace.result -eq 'running') 'the trace is not finished'
@@ -44,8 +46,6 @@ try {
     Assert ($text.Contains('### sample: failed')) 'the summary has the result'
     Assert ($text.Contains('| 2 | wait | Id=a\|b | failed |')) 'the summary has the steps'
     Assert ($text.Contains('| not there |')) 'an error does not break the table'
-
-    # Evidence that cannot be saved does not change the result.
     Start-Trace 'blind' $output { throw 'no screen' } $write
     Invoke-Step 'click' 'Id=a' {} 3> $null
     Complete-Trace

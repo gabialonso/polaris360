@@ -1,9 +1,14 @@
+/* =============================================================================================
+ * Groups, with the real 7-Zip
+ * ---------------------------------------------------------------------------------------------
+ * Packages, archives and ISO images are built here; none comes from a real game.
+ * =========================================================================================== */
+
 use std::process::Command;
 
 use super::*;
 use crate::tests::{TempDir, remote};
 
-/// Synthetic header of a content package (type 2), as `polaris_xbox::detect` reads it.
 fn package(name: &str) -> Vec<u8> {
     let mut data = vec![0; 0x1800];
     data[..4].copy_from_slice(b"LIVE");
@@ -21,7 +26,6 @@ fn package(name: &str) -> Vec<u8> {
     data
 }
 
-/// Packs files with the real 7-Zip.
 fn pack(archive: &Path, options: &[&str], files: &[(&str, &[u8])]) {
     let source = archive.with_extension("source");
     fs::create_dir_all(&source).unwrap();
@@ -40,7 +44,6 @@ fn pack(archive: &Path, options: &[&str], files: &[(&str, &[u8])]) {
     fs::remove_dir_all(source).unwrap();
 }
 
-/// Queues a file and leaves it as if it were downloaded. Returns its path.
 fn downloaded(queue: &mut Queue, name: &str) -> PathBuf {
     queue.add(&[remote(name, name)], None).unwrap();
     let file = queue.list().unwrap().pop().unwrap();
@@ -96,7 +99,6 @@ fn extracts_two_levels_and_detects() {
         ]
     );
     assert!(archive.exists());
-    // Nothing else to do.
     assert_eq!(process(&queue), [group]);
 }
 
@@ -172,7 +174,6 @@ fn a_new_part_makes_the_group_start_over() {
     pack(&archive, &[], &[("a", &package("A"))]);
     assert_eq!(process(&queue)[0].state, "done");
     queue.add(&[remote("new", "Game.z01")], None).unwrap();
-    // It waits until the new part is downloaded.
     assert!(process(&queue).is_empty());
     let part = queue.list().unwrap().pop().unwrap();
     queue.set_state(&part, "done", None).unwrap();
@@ -238,7 +239,12 @@ fn archives_inside_a_game_folder_are_left_alone() {
     assert!(!archive.with_file_name("extracted-inner").exists());
 }
 
-/// The smallest image `polaris_xbox` accepts: a volume with only a default.xex.
+/* =============================================================================================
+ * Conversion
+ * ---------------------------------------------------------------------------------------------
+ * The smallest image `polaris_xbox` accepts: a volume with only a default.xex.
+ * =========================================================================================== */
+
 fn iso() -> Vec<u8> {
     const SECTOR: usize = 0x800;
     let mut xex = b"XEX2".to_vec();
@@ -273,7 +279,6 @@ fn an_iso_becomes_something_the_console_runs() {
     pack(&archive, &[], &[("game.iso", &iso())]);
     let loose = downloaded(&mut queue, "loose.iso");
     fs::write(&loose, iso()).unwrap();
-    // Left by a conversion that was cut short.
     let partial = loose.with_file_name(CONVERTING);
     fs::create_dir_all(partial.join("FFED0001")).unwrap();
 
@@ -284,7 +289,6 @@ fn an_iso_becomes_something_the_console_runs() {
             assert_eq!(group.games[0].kind, "GOD");
             assert!(crate::destinations(&group.games[0], "x").is_ok());
         }
-        // Again from the start: what is converted is reused, not listed twice.
         queue
             .db
             .execute("UPDATE groups SET state = 'pending'", [])
@@ -306,7 +310,6 @@ fn a_broken_iso_is_reported() {
     let mut queue = tmp.queue();
     let loose = downloaded(&mut queue, "loose.iso");
     fs::write(&loose, iso()).unwrap();
-    // A file with that name makes the conversion fail.
     fs::write(loose.with_file_name("extracted-god-1"), "x").unwrap();
     let group = process(&queue).remove(0);
     assert_eq!(group.state, "error", "{group:?}");

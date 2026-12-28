@@ -1,10 +1,14 @@
-//! The desktop's own file chooser.
+/* =============================================================================================
+ * File chooser
+ * ---------------------------------------------------------------------------------------------
+ * The one of the desktop, for a folder or an image. It blocks until the user answers and gives
+ * nothing if they cancel. It listens before asking, so that the answer cannot be missed.
+ * =========================================================================================== */
 
 use std::path::PathBuf;
 
 use anyhow::Result;
 
-/// Asks for a folder or an image. Blocks until the user answers; `None` if they cancel.
 #[cfg(target_os = "linux")]
 pub fn pick(title: &str, folder: bool) -> Result<Option<PathBuf>> {
     use anyhow::Context;
@@ -14,7 +18,6 @@ pub fn pick(title: &str, folder: bool) -> Result<Option<PathBuf>> {
     let connection = zbus::blocking::Connection::session()?;
     let name = connection.unique_name().context("no name on the bus")?;
     let sender = name.trim_start_matches(':').replace('.', "_");
-    // Listening before asking, so that the answer cannot be missed.
     let request = zbus::blocking::Proxy::new(
         &connection,
         "org.freedesktop.portal.Desktop",

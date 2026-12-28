@@ -1,3 +1,9 @@
+/* =============================================================================================
+ * Window
+ * ---------------------------------------------------------------------------------------------
+ * Builds the Slint window, joins it to the engine and turns its state into what is shown.
+ * =========================================================================================== */
+
 mod demo;
 mod engine;
 mod games;
@@ -18,10 +24,15 @@ use table::{Game, Table};
 
 slint::include_modules!();
 
-/// Builds the main window. When `demo` is `None` the core is connected and the
-/// window shows the real queue; `demo` is the number of sample rows otherwise.
+/* =============================================================================================
+ * Building the window
+ * ---------------------------------------------------------------------------------------------
+ * With a number of rows it shows made-up games; without it, the real queue. The Slint backend
+ * has to be set before any other call to it. Every input changes the table and then updates the
+ * screen.
+ * =========================================================================================== */
+
 pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
-    // With `default-features = false` Slint picks no backend by itself. Before any other call to it.
     let backend = i_slint_backend_winit::Backend::new()?;
     slint::platform::set_platform(Box::new(backend))
         .map_err(slint::PlatformError::SetPlatformError)?;
@@ -54,7 +65,6 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     }));
     app.set_rows(ModelRc::from(screen.borrow().rows.clone()));
 
-    // Every input changes the table and then updates what is on screen.
     macro_rules! on {
         ($setter:ident, |$table:ident $(, $arg:ident)*| $body:expr) => {{
             let (weak, screen) = (app.as_weak(), screen.clone());
@@ -92,7 +102,13 @@ pub fn window(demo: Option<usize>) -> Result<App, slint::PlatformError> {
     Ok(app)
 }
 
-/// Joins the window to the engine, which works on its own threads.
+/* =============================================================================================
+ * Joining it to the engine
+ * ---------------------------------------------------------------------------------------------
+ * Every action runs in the engine, says what went wrong and shows the result right away.
+ * Closing during a copy asks first, and only a second close with the warning in sight stops it.
+ * =========================================================================================== */
+
 fn connect(
     app: &App,
     screen: &Rc<RefCell<Screen>>,
@@ -121,7 +137,6 @@ fn connect(
         language: language.into(),
     });
 
-    // Runs something in the engine, says what went wrong and shows the result right away.
     let run = {
         let (weak, screen, engine) = (app.as_weak(), screen.clone(), engine.clone());
         move |action: &dyn Fn(&mut Engine, &mut Screen, &App) -> anyhow::Result<()>| {
@@ -237,12 +252,10 @@ fn connect(
 
     let weak = app.as_weak();
     app.window().on_close_requested(move || {
-        // The timer lives as long as the window.
         let _ = &timer;
         let mut engine = engine.borrow_mut();
         let app = weak.unwrap();
         let warning = t("Copying to the USB. Close again to stop the copy");
-        // Only the second close with the warning still in sight stops the copy.
         if engine.copying() && app.get_notice() != warning {
             app.set_notice(warning.into());
             app.set_notice_bad(true);
@@ -270,17 +283,20 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
 }
 
+/* =============================================================================================
+ * What is on screen
+ * ---------------------------------------------------------------------------------------------
+ * Models are changed in place, because replacing one would lose a click halfway. A picture is
+ * empty until it is drawn.
+ * =========================================================================================== */
+
 struct Screen {
     table: Table,
     rows: Rc<VecModel<Row>>,
-    /// The ones on screen: replacing the model would lose a click halfway.
     filters: Vec<FilterChip>,
-    /// The game whose case is on screen, and the case.
     case: Option<(usize, Image)>,
-    /// Picture for the list and for the details, by TitleID; empty until it is drawn.
     covers: HashMap<String, (Image, Image)>,
     drives: Vec<polaris_usb::Drive>,
-    /// The chosen drive.
     device: Option<String>,
 }
 
@@ -353,7 +369,6 @@ impl Screen {
         }
     }
 
-    /// Takes the queue and what the engine is doing now.
     fn read(&mut self, engine: &Engine, app: &App) -> anyhow::Result<()> {
         let (files, groups) = (engine.queue.list()?, engine.queue.groups()?);
         let mut live = engine.live();
@@ -431,7 +446,6 @@ impl Screen {
         Ok(())
     }
 
-    /// The chosen drive, if it is still plugged in and can be used.
     fn drive(&self) -> Option<&polaris_usb::Drive> {
         let usable = |d: &&polaris_usb::Drive| problem(d).is_empty() && d.mount.is_some();
         let chosen = |d: &&polaris_usb::Drive| Some(&d.device) == self.device.as_ref();
@@ -439,7 +453,6 @@ impl Screen {
     }
 }
 
-/// Why a drive cannot be used, or nothing.
 fn problem(drive: &polaris_usb::Drive) -> &'static str {
     if !matches!(drive.fs.as_str(), "FAT32" | "vfat") {
         t("Must be FAT32")
@@ -505,7 +518,6 @@ fn mark(game: &Game, page: Page, ticked: bool) -> Mark {
         State::Ready if page == Page::Covers && game.thumb.size().width == 0 => Mark::Alert,
         State::Ready if page == Page::Covers => Mark::Ready,
         State::Ready if game.on_usb && page != Page::Queue => Mark::Usb,
-        // A tick here would look like it is already chosen.
         State::Ready if page == Page::Usb && !ticked => Mark::None,
         State::Ready => Mark::Ready,
         State::Working => match game.step {
@@ -581,7 +593,12 @@ fn detail(game: &Game, page: Page) -> Detail {
     }
 }
 
-/// Slint reads this setting only on Windows, so ask the desktop portal on Linux.
+/* =============================================================================================
+ * Reduced motion
+ * ---------------------------------------------------------------------------------------------
+ * Slint reads this setting only on Windows, so on Linux the desktop portal is asked.
+ * =========================================================================================== */
+
 #[cfg(target_os = "linux")]
 fn system_reduces_motion() -> bool {
     let read = || -> zbus::Result<bool> {

@@ -1,3 +1,10 @@
+# ============================================================================================
+# UI tests on Windows
+# --------------------------------------------------------------------------------------------
+# Operate the real window with made-up games. The artifact holds trace.json, a picture before and
+# after each step and, on failure, the tree of elements; it is uploaded whatever the result.
+# ============================================================================================
+
 name: UI tests
 on: [push, pull_request]
 permissions:

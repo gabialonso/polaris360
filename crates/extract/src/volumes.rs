@@ -1,4 +1,8 @@
-//! Archive type and parts: names, and whether one is missing after the last.
+/* =============================================================================================
+ * Archive type and parts
+ * ---------------------------------------------------------------------------------------------
+ * Which program opens a file, and whether a part is missing after the last one.
+ * =========================================================================================== */
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -7,9 +11,15 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
+/* =============================================================================================
+ * Type
+ * ---------------------------------------------------------------------------------------------
+ * By content and extension, and only for the first part. Anything that is not a regular file is
+ * skipped, since opening a named pipe would block.
+ * =========================================================================================== */
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
-    /// ZIP or 7z: 7-Zip opens both.
     Seven,
     Rar,
 }
@@ -17,10 +27,8 @@ pub enum Kind {
 const RAR4: &[u8] = b"Rar!\x1a\x07\x00";
 const RAR5: &[u8] = b"Rar!\x1a\x07\x01\x00";
 
-/// `None` if it is not a supported archive or not the first part.
 pub fn kind(path: &Path) -> Option<Kind> {
     let mut head = Vec::new();
-    // Without this, opening a named pipe would block.
     if !path.metadata().ok()?.is_file() {
         return None;
     }
@@ -45,7 +53,13 @@ pub fn name(path: &Path) -> String {
         .into_owned()
 }
 
-/// The number in `x.partN.rar`.
+/* =============================================================================================
+ * Names of the parts
+ * ---------------------------------------------------------------------------------------------
+ * `x.partN.rar`, `x.rar` with `x.r00`, `x.001`, and `.s00` after `.r99`. SAFETY: the new name
+ * comes from the bytes of a valid one, where only ASCII characters are replaced by others.
+ * =========================================================================================== */
+
 fn part_digits(name: &[u8]) -> Option<&[u8]> {
     let stem = &name[..name.len().checked_sub(4)?];
     let start = stem.iter().rposition(|b| !b.is_ascii_digit())? + 1;
@@ -53,7 +67,6 @@ fn part_digits(name: &[u8]) -> Option<&[u8]> {
     (named && start < stem.len()).then_some(&stem[start..])
 }
 
-/// The next part by name; `None` if the name is not a multipart one.
 fn next(path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?.as_encoded_bytes();
     let (head, ext) = name.split_at(name.len().checked_sub(3)?);
@@ -77,17 +90,14 @@ fn next(path: &Path) -> Option<PathBuf> {
     } else if ext[0].is_ascii_digit() {
         [head, &bump(ext)?].concat()
     } else if &ext[1..] == b"99" {
-        // .s00 comes after .r99.
         [head, &[ext[0] + 1], b"00"].concat()
     } else {
         [head, &ext[..1], &bump(&ext[1..])?].concat()
     };
-    // SAFETY: the bytes of a valid name, where only ASCII characters were replaced by others.
     let new = unsafe { OsString::from_encoded_bytes_unchecked(new) };
     Some(path.with_file_name(new))
 }
 
-/// The last part present without gaps, and the name of the one that would follow.
 pub fn last(first: &Path) -> (PathBuf, Option<PathBuf>) {
     let mut last = first.to_path_buf();
     loop {
@@ -98,13 +108,18 @@ pub fn last(first: &Path) -> (PathBuf, Option<PathBuf>) {
     }
 }
 
-/// unar succeeds even when the last part is missing: check before running it.
+/* =============================================================================================
+ * Missing parts
+ * ---------------------------------------------------------------------------------------------
+ * unar succeeds even when the last part is missing, so this is checked before. Known limit:
+ * encrypted headers hide whether there are more parts, so the last one is assumed to be smaller
+ * than the others; a lone `.rar` without its `.r00` goes undetected.
+ * =========================================================================================== */
+
 pub fn check_rar(first: &Path) -> Result<()> {
     let (last, next) = last(first);
     let more = match continues(&last) {
         Ok(Some(more)) => more,
-        // shortcut: encrypted headers hide the flag, so assume the last part is smaller than the
-        // others. A lone .rar missing its .r00 goes undetected.
         Ok(None) => {
             (last != first || part_digits(first.as_os_str().as_encoded_bytes()).is_some())
                 && last.metadata()?.len() == first.metadata()?.len()
@@ -117,7 +132,6 @@ pub fn check_rar(first: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Whether the RAR continues in another part. `None` if the headers are encrypted or broken.
 fn continues(path: &Path) -> io::Result<Option<bool>> {
     let mut file = BufReader::new(File::open(path)?);
     let mut split = false;
@@ -130,11 +144,17 @@ fn continues(path: &Path) -> io::Result<Option<bool>> {
         rar4(&mut file, &mut split)
     };
     match result {
-        // Old RARs have no end block.
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(Some(split)),
         r => r,
     }
 }
+
+/* =============================================================================================
+ * RAR headers
+ * ---------------------------------------------------------------------------------------------
+ * Only what is needed to know whether the archive continues. Old RARs have no end block, and
+ * over 4 GB the high half of the size is stored apart.
+ * =========================================================================================== */
 
 fn vint(r: &mut impl Read) -> io::Result<u64> {
     let mut n = 0;
@@ -196,7 +216,6 @@ fn rar4(file: &mut BufReader<File>, split: &mut bool) -> io::Result<Option<bool>
             _ => {}
         }
         if flags & 0x8000 != 0 {
-            // Over 4 GB: the high half of the size is stored separately.
             let high = if matches!(h[2], 0x74 | 0x7a) && flags & 0x100 != 0 {
                 word(25)
             } else {

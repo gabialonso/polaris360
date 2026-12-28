@@ -37,23 +37,25 @@ pub(crate) fn remote(link: &str, name: &str) -> RemoteFile {
     }
 }
 
-/// Instant downloads. What each link does depends on its text:
-/// "broken" does not resolve, "bad" always fails, "expired" fails the first time, "page" gets a web
-/// page instead of the file, "endless" never finishes, "other" announces another size, "drop" loses
-/// the connection halfway and "far" has no connection at all.
+/* =============================================================================================
+ * Fake downloads
+ * ---------------------------------------------------------------------------------------------
+ * Instant, and what each link does depends on its text: "broken" does not resolve, "bad" always
+ * fails, "expired" fails the first time, "page" gets a web page, "endless" never finishes,
+ * "other" announces another size, "drop" loses the connection halfway and "far" has none until
+ * `online`. Like aria2, it does not overwrite a file it cannot resume.
+ * =========================================================================================== */
+
 #[derive(Default)]
 struct Fake {
     resolved: RefCell<HashMap<String, usize>>,
     saved: RefCell<HashMap<String, PathBuf>>,
     removed: RefCell<Vec<String>>,
-    /// What `direct` returns for a link, if it is not the usual.
     remote: RefCell<HashMap<String, RemoteFile>>,
     running: Cell<usize>,
     max_running: Cell<usize>,
-    /// Status requests that will fail from now on.
     silent: Cell<u32>,
     dead: Cell<bool>,
-    /// "far" links work.
     online: Cell<bool>,
 }
 
@@ -76,7 +78,6 @@ impl Backend for Fake {
 
     fn add(&self, url: &str, dir: &Path, name: &str, _: Option<&str>) -> Result<String> {
         ensure!(!self.dead.get(), "aria2c is not responding");
-        // Like aria2: it does not overwrite a file it cannot resume.
         ensure!(
             !dir.join(name).exists() || dir.join(format!("{name}.aria2")).exists(),
             "already exists"
@@ -262,7 +263,6 @@ fn every_group_has_its_folder() {
     let tmp = TempDir::new();
     let mut queue = tmp.queue();
     let dir = tmp.0.join("here");
-    // A folder of the user's, not created by Polaris.
     fs::create_dir_all(dir.join("theirs.iso")).unwrap();
     for (link, name) in [
         ("a1", "G.part1.rar"),
@@ -312,7 +312,6 @@ fn one_failure_does_not_stop_the_others() {
     assert_eq!(fake.max_running.get(), 2);
     let files = queue.list().unwrap();
     assert!(files[5].message.as_ref().unwrap().contains("space"));
-    // The wrong file is not deleted: the message says where it is and what to do.
     let message = files[6].message.as_ref().unwrap();
     assert!(message.contains(files[6].path().to_str().unwrap()));
     assert!(message.contains("polaris retry"));
@@ -332,7 +331,6 @@ fn resumes_after_an_interruption() {
     let files = ["endless1", "endless2", "good"].map(|name| remote(name, name));
     queue.add(&files, None).unwrap();
 
-    // Ctrl+C with two downloads in progress.
     let stop = AtomicBool::new(false);
     let summary = run_until(&queue, &Fake::default(), &stop, |event| {
         if let Event::Progress(active) = event {
@@ -343,7 +341,6 @@ fn resumes_after_an_interruption() {
     assert!(summary.interrupted);
     assert_eq!(states(&queue), ["pending"; 3]);
 
-    // Power cut while "downloading": 1 finished without being recorded, 2 was halfway.
     let files = queue.list().unwrap();
     for file in &files {
         queue.set_state(file, "downloading", None).unwrap();
@@ -369,7 +366,6 @@ fn only_one_polaris_downloads_at_a_time() {
     assert_eq!(states(&queue), ["pending"]);
 }
 
-/// A program started at that moment holds a copy of the lock until it runs.
 #[test]
 fn the_lock_ends_even_if_another_program_inherited_it() {
     let tmp = TempDir::new();
@@ -395,7 +391,6 @@ fn pasted_link_is_updated_without_duplicating() {
     }
 }
 
-/// A file replaced on the server after being queued.
 fn replaced() -> RemoteFile {
     RemoteFile {
         size: Some(4),
@@ -449,7 +444,6 @@ fn does_not_resume_a_file_that_changed_on_the_server() {
         assert!(message.contains(path.to_str().unwrap()), "{message}");
     }
 
-    // With the same version it does resume.
     queue.retry_failed().unwrap();
     let same = RemoteFile {
         version: Some("v1".into()),
@@ -478,7 +472,6 @@ fn tolerates_some_status_failures_while_aria2_lives() {
     let files = ["a", "b", "c"].map(|name| remote(name, name));
     queue.add(&files, None).unwrap();
     let fake = Fake::default();
-    // Two downloads per round.
     fake.silent.set(2 * MAX_SILENCE);
     assert_eq!(run(&queue, &fake).done, 3);
 
@@ -512,7 +505,6 @@ fn a_network_failure_leaves_the_queue_pending() {
     let summary = run_until(&queue, &fake, &stop, |event| {
         pauses += usize::from(matches!(event, Event::Offline(..)));
     });
-    // The reachable server goes on; the other one is tried once per round.
     assert_eq!(states(&queue), ["pending", "pending", "done"]);
     assert_eq!(pauses, PAUSES.len());
     assert_eq!(fake.times_resolved("http://far/1"), PAUSES.len() + 1);
@@ -521,7 +513,6 @@ fn a_network_failure_leaves_the_queue_pending() {
     let message = queue.list().unwrap().remove(0).message.unwrap();
     assert!(message.contains("no connection"), "{message}");
 
-    // The network comes back during the pause.
     let summary = run_until(&queue, &fake, &stop, |event| {
         if let Event::Offline(..) = event {
             fake.online.set(true);

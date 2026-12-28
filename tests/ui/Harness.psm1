@@ -1,7 +1,13 @@
-# Operates a window through UI Automation, one traced step at a time. Windows only.
-#
-# A selector is a table with Id, Role (a UIA control type) and Name, which accepts `*`:
-#   @{ Role = 'ListItem'; Name = 'Red Condor*' }
+<# ============================================================================================
+   Operating a window through UI Automation
+   --------------------------------------------------------------------------------------------
+   Windows only. Each function is one traced step. A selector is a table with Id, Role (a UIA control
+   type) and Name, which accepts `*`:
+   
+     @{ Role = 'ListItem'; Name = 'Red Condor*' }
+   
+   Elements are never looked for by coordinates.
+   ============================================================================================ #>
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'Trace.psm1')
@@ -14,8 +20,14 @@ function Start-UiTest([string]$Name, [string]$Output) {
     Start-Trace $Name $Output ${function:Save-Picture} ${function:Save-Tree}
 }
 
+<# ============================================================================================
+   Evidence
+   --------------------------------------------------------------------------------------------
+   The picture shows the window, or the whole screen before it opens and after it closes. The tree has
+   one line per element, in the order they are read.
+   ============================================================================================ #>
+
 function Save-Picture([string]$Path) {
-    # Before the window opens and after it closes, the whole screen.
     $bounds = [Windows.Automation.AutomationElement]::RootElement.Current.BoundingRectangle
     if ($script:Window) { $bounds = $script:Window.Current.BoundingRectangle }
     $picture = [Drawing.Bitmap]::new([int]$bounds.Width, [int]$bounds.Height)
@@ -38,7 +50,6 @@ function Save-Tree([string]$Path) {
     while ($pending.Count) {
         $element, $depth = $pending.Pop()
         $lines.Add(('  ' * $depth) + (Format-Element $element))
-        # From the last child, so that the first one comes out of the stack first.
         $child = $walker.GetLastChild($element)
         while ($child) {
             $pending.Push(@($child, ($depth + 1)))
@@ -58,6 +69,13 @@ function Format-Selector([hashtable]$Selector) {
     ('Id', 'Role', 'Name' | Where-Object { $Selector[$_] } | ForEach-Object { "$_=$($Selector[$_])" }) -join ' '
 }
 
+<# ============================================================================================
+   Finding elements
+   --------------------------------------------------------------------------------------------
+   Everything is looked for again until it is there or the time runs out, and waiting ends at once if
+   the app closes. An action needs exactly one match.
+   ============================================================================================ #>
+
 function Find-All([hashtable]$Selector) {
     $unknown = $Selector.Keys | Where-Object { $_ -notin 'Id', 'Role', 'Name' }
     if ($unknown -or -not $Selector.Count) { throw "invalid selector: $($Selector.Keys)" }
@@ -73,8 +91,6 @@ function Find-All([hashtable]$Selector) {
         (-not $Selector.Name -or $_.Current.Name -clike $Selector.Name)
     }
 }
-
-# Repeats Test until it returns something, and returns it.
 function Wait-For([scriptblock]$Test, [string]$What, [int]$Seconds) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -97,12 +113,18 @@ function Get-Pattern($Element, $Pattern) {
     if ($Element.TryGetCurrentPattern($Pattern::Pattern, [ref]$value)) { $value }
 }
 
+<# ============================================================================================
+   The app
+   --------------------------------------------------------------------------------------------
+   Its window is found by process and role, because MainWindowHandle may give a hidden helper. The handle
+   of the process is read at the start, or its exit code would be lost. Only what was started here is
+   ever stopped.
+   ============================================================================================ #>
+
 function Start-UiApp([string]$Path, [string[]]$Arguments, [string]$ErrorLog, [int]$Seconds = 30) {
     Invoke-Step 'start' "$(Split-Path -Leaf $Path) $Arguments" {
         $script:App = Start-Process $Path $Arguments -PassThru -RedirectStandardError $ErrorLog
-        # Without asking for it now, the exit code is not kept.
         $null = $script:App.Handle
-        # MainWindowHandle may give a hidden helper window.
         $type = [Windows.Automation.AutomationElement]
         $condition = [Windows.Automation.AndCondition]::new(
             [Windows.Automation.PropertyCondition]::new($type::ProcessIdProperty, $script:App.Id),
@@ -123,12 +145,17 @@ function Stop-UiApp([int]$Seconds = 10) {
         if ($script:App.ExitCode) { throw "the app closed with code $($script:App.ExitCode)" }
     }
 }
-
-# For the end of a test that failed: only stops what Start-UiApp started.
 function Remove-UiApp {
     $script:Window = $null
     if ($script:App -and -not $script:App.HasExited) { $script:App.Kill() }
 }
+
+<# ============================================================================================
+   Steps of a test
+   --------------------------------------------------------------------------------------------
+   An element is pressed the way its role allows, without moving the mouse. Text goes in as a whole,
+   without a keyboard. Checks give the window a moment to catch up.
+   ============================================================================================ #>
 
 function Wait-UiElement([hashtable]$Selector, [switch]$Gone, [int]$Seconds = 10) {
     $action = if ($Gone) { 'wait-gone' } else { 'wait' }
@@ -140,8 +167,6 @@ function Wait-UiElement([hashtable]$Selector, [switch]$Gone, [int]$Seconds = 10)
         }
     }
 }
-
-# Presses the element the way its role allows, without moving the mouse.
 function Invoke-UiClick([hashtable]$Selector, [int]$Seconds = 10) {
     Invoke-Step 'click' (Format-Selector $Selector) {
         $element = Find-One $Selector $Seconds
@@ -166,8 +191,6 @@ function Set-UiText([hashtable]$Selector, [string]$Text, [int]$Seconds = 10) {
         $pattern.SetValue($Text)
     }
 }
-
-# Checks Text or Selected, giving the window a moment to catch up.
 function Assert-UiElement([hashtable]$Selector, [hashtable]$Is, [int]$Seconds = 5) {
     $expected = ($Is.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
     Invoke-Step 'assert' "$(Format-Selector $Selector) is $expected" {

@@ -1,3 +1,10 @@
+/* =============================================================================================
+ * Detection
+ * ---------------------------------------------------------------------------------------------
+ * Finds games and containers by content, without following links. Files that cannot be read or
+ * are corrupt are skipped.
+ * =========================================================================================== */
+
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -11,6 +18,13 @@ use crate::xdvdfs::Volume;
 
 const MAX_DEPTH: u32 = 32;
 
+/* =============================================================================================
+ * What was found
+ * ---------------------------------------------------------------------------------------------
+ * The path is the ISO, the folder of the executable or the header of the container. Original
+ * Xbox games have no MediaID.
+ * =========================================================================================== */
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Iso,
@@ -23,19 +37,13 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detected {
     pub kind: Kind,
-    /// ISO, folder of the executable, or header file of the container.
     pub path: PathBuf,
     pub title_id: u32,
-    /// 0 for original Xbox games: `iso2god` does not read one.
     pub media_id: u32,
     pub name: Option<String>,
-    /// Only for CON/LIVE/PIRS containers.
     pub content_type: Option<u32>,
 }
 
-/// Finds games and containers in `dir` by content, without following symlinks.
-///
-/// Fails only if `dir` cannot be read; unreadable or corrupt files are skipped.
 pub fn detect(dir: &Path) -> anyhow::Result<Vec<Detected>> {
     fs::read_dir(dir).with_context(|| format!("could not read {}", dir.display()))?;
     let mut found = Vec::new();
@@ -108,8 +116,14 @@ fn from_executable(kind: Kind, path: &Path, info: &TitleExecutionInfo) -> Detect
     }
 }
 
-/// Offsets from <https://free60.org/System-Software/Formats/STFS/>; those for type, MediaID,
-/// TitleID and names match iso2god's `con_header.rs`.
+/* =============================================================================================
+ * CON, LIVE and PIRS containers
+ * ---------------------------------------------------------------------------------------------
+ * Offsets from https://free60.org/System-Software/Formats/STFS/; those of the type, MediaID,
+ * TitleID and names match `con_header.rs` in iso2god. The metadata version rules out files that
+ * merely start with the same magic.
+ * =========================================================================================== */
+
 fn read_container(path: &Path) -> anyhow::Result<Detected> {
     let mut header = [0; 0x1711];
     let mut file = File::open(path)?;
@@ -121,7 +135,6 @@ fn read_container(path: &Path) -> anyhow::Result<Detected> {
     file.read_exact(&mut header[4..])?;
 
     let word = |at: usize| u32::from_be_bytes(std::array::from_fn(|i| header[at + i]));
-    // Metadata version: rules out files that merely start with the same magic.
     ensure!(matches!(word(0x348), 1 | 2), "invalid header");
     let content_type = word(0x344);
     let title_id = word(0x360);
@@ -135,7 +148,6 @@ fn read_container(path: &Path) -> anyhow::Result<Detected> {
         path: path.to_path_buf(),
         title_id,
         media_id: word(0x354),
-        // Display name in the first language; falls back to the title name.
         name: utf16_be(&header[0x411..0x511])
             .or_else(|| utf16_be(&header[0x1691..0x1711]))
             .or_else(|| find_title_by_id(title_id)),

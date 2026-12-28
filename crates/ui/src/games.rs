@@ -1,4 +1,9 @@
-//! Turns the queue into the rows of the window: one per download, one per game once it is ready.
+/* =============================================================================================
+ * Rows of the window
+ * ---------------------------------------------------------------------------------------------
+ * Turns the queue into one row per download, and one per game once it is ready. A link is shown
+ * without its user and password.
+ * =========================================================================================== */
 
 use crate::i18n::{fill, t};
 use std::collections::BTreeMap;
@@ -43,7 +48,6 @@ fn base(files: &[File]) -> Game {
     let host = files[0].link.split('/').nth(2).unwrap_or_default();
     Game {
         dir: files[0].dir.clone(),
-        // A link may carry a user and a password.
         source: host.rsplit('@').next().unwrap_or_default().into(),
         progress: -1.0,
         in_queue: true,
@@ -190,6 +194,13 @@ fn pending(files: &[File], group: Option<&Group>, live: &Live, paused: bool) -> 
     row
 }
 
+/* =============================================================================================
+ * Times and errors in plain words
+ * ---------------------------------------------------------------------------------------------
+ * Each engine error becomes what to do about it; the original stays in the details. What
+ * follows its colon names files and could contain anything, so it is not looked at.
+ * =========================================================================================== */
+
 fn duration(seconds: u64) -> String {
     match seconds {
         0..60 => format!("{seconds} s"),
@@ -198,9 +209,7 @@ fn duration(seconds: u64) -> String {
     }
 }
 
-/// What to do about an engine error, in plain words. The original is shown in the details.
 pub fn friendly(message: &str) -> String {
-    // What follows names files, which could contain anything.
     let message = message.split(". To start over").next().unwrap_or_default();
     let known = [
         ("not enough space", t("Not enough space")),

@@ -1,3 +1,9 @@
+/* =============================================================================================
+ * Downloads
+ * ---------------------------------------------------------------------------------------------
+ * Runs its own `aria2c` and drives it over JSON-RPC.
+ * =========================================================================================== */
+
 use std::cell::RefCell;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -15,7 +21,13 @@ use sha2::Sha256;
 #[cfg(test)]
 mod tests;
 
-/// Prefix of our own GIDs: the file was already complete and verified, aria2 is not involved.
+/* =============================================================================================
+ * State of a download
+ * ---------------------------------------------------------------------------------------------
+ * An offline state means the network may be at fault, not the file. An identifier with our own
+ * prefix is a file that was already complete and verified, without aria2.
+ * =========================================================================================== */
+
 const VERIFIED: &str = "verified:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +35,6 @@ pub enum State {
     Waiting,
     Active,
     Complete,
-    /// The connection failed: the network may be at fault, not the file.
     Offline(String),
     Error(String),
 }
@@ -33,11 +44,18 @@ pub struct Status {
     pub state: State,
     pub done: u64,
     pub total: u64,
-    /// Bytes per second.
     pub speed: u64,
 }
 
-/// Our own aria2c process, driven over JSON-RPC. Dropping it shuts it down and saves progress.
+/* =============================================================================================
+ * Process
+ * ---------------------------------------------------------------------------------------------
+ * The secret travels in a private configuration file that is deleted once aria2c has read it,
+ * and never through a proxy. Another process may take the port between choosing it and using
+ * it, so starting is tried several times. Messages are asked for in English to tell errors
+ * apart. Windows takes 2 s to give up on a closed port, hence the short timeout.
+ * =========================================================================================== */
+
 pub struct Aria2 {
     child: RefCell<Child>,
     agent: ureq::Agent,
@@ -56,13 +74,11 @@ impl Aria2 {
             "at least one download at a time is needed"
         );
         let mut last = None;
-        // Another process may take the port between choosing it and using it.
         for _ in 0..5 {
             let mut aria = Self::spawn(max_downloads, next_port()?)?;
             match aria.wait_ready() {
                 Ok(()) => return Ok(aria),
                 Err(e) => {
-                    // No downloads yet: kill it, without sending anything to someone else's port.
                     let _ = aria.child.get_mut().kill();
                     let _ = aria.child.get_mut().wait();
                     last = Some(e);
@@ -75,7 +91,6 @@ impl Aria2 {
     fn spawn(max_downloads: u32, port: u16) -> Result<Self> {
         let secret = random_hex()?;
         let conf_dir = std::env::temp_dir().join(format!("polaris-aria2-{}", random_hex()?));
-        // On Windows the temporary folder already belongs to the user alone.
         #[cfg_attr(windows, expect(unused_mut))]
         let mut dir = DirBuilder::new();
         let mut file = OpenOptions::new();
@@ -118,7 +133,6 @@ impl Aria2 {
         let child = command
             .arg("--conf-path")
             .arg(&conf)
-            // Error messages in English, whatever the user's language.
             .env("LC_ALL", "C.UTF-8")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -126,7 +140,6 @@ impl Aria2 {
             .spawn()
             .context("could not run aria2c")?;
         let agent = ureq::Agent::config_builder()
-            // Without this, ureq would send the secret to the http_proxy proxy.
             .proxy(None)
             .max_redirects(0)
             .http_status_as_error(false)
@@ -139,7 +152,6 @@ impl Aria2 {
             port,
             secret,
         };
-        // The file must exist until aria2c reads it; it opens the port afterwards.
         aria.wait_listening();
         Ok(aria)
     }
@@ -147,7 +159,6 @@ impl Aria2 {
     fn wait_listening(&mut self) {
         let limit = Instant::now() + Duration::from_secs(5);
         let address = ([127, 0, 0, 1], self.port).into();
-        // Windows takes 2 s to give up on a closed port by itself.
         let patience = Duration::from_millis(200);
         while Instant::now() < limit
             && matches!(self.child.get_mut().try_wait(), Ok(None))
@@ -188,12 +199,14 @@ impl Aria2 {
         Ok(reply["result"].take())
     }
 
-    /// Downloads `url` to `dir/name`, resuming a partial download. Returns the GID.
-    ///
-    /// `hash` is a SHA-256 or a SHA-1, told apart by length.
-    ///
-    /// A file that already exists without its `.aria2` is left alone: with a hash it is verified
-    /// (blocking while it reads) and becomes `Complete` if it matches; anything else is an error.
+    /* =========================================================================================
+     * Downloads over JSON-RPC
+     * -----------------------------------------------------------------------------------------
+     * Partial downloads are resumed. A file without its `.aria2` is not ours to change, because
+     * aria2 would append data to it: with a hash it is verified and accepted if it matches, and
+     * anything else is an error. A refused connection has no error code of its own.
+     * ======================================================================================= */
+
     pub fn add(&self, url: &str, dir: &Path, name: &str, hash: Option<&str>) -> Result<String> {
         check_url(url)?;
         check_name(name)?;
@@ -214,7 +227,6 @@ impl Aria2 {
                     "{} already exists and is not a file",
                     file.display()
                 );
-                // With continue=true aria2 would append data to a shorter file that is not ours.
                 if !dir.join(format!("{name}.aria2")).try_exists()? {
                     let Some(hash) = hash else {
                         bail!(
@@ -244,7 +256,6 @@ impl Aria2 {
         Ok(gid.as_str().context("aria2c did not return a GID")?.into())
     }
 
-    /// Stops a download; what it already wrote stays on disk.
     pub fn remove(&self, gid: &str) -> Result<()> {
         self.call("aria2.forceRemove", vec![json!(gid)]).map(drop)
     }
@@ -279,8 +290,6 @@ impl Aria2 {
                 "error" => {
                     let (code, message) = (text("errorCode"), text("errorMessage"));
                     let error = error_text(code, message);
-                    // Timeout, network problem, or name not resolved. A refused connection has no
-                    // code of its own.
                     if matches!(code, "2" | "6" | "19")
                         || message.contains("Failed to establish connection")
                     {
@@ -298,13 +307,19 @@ impl Aria2 {
     }
 }
 
-/// The terminal's Ctrl+C does not reach it: Polaris shuts it down.
+/* =============================================================================================
+ * Closing
+ * ---------------------------------------------------------------------------------------------
+ * The Ctrl+C of the terminal does not reach aria2c: Polaris closes it, which saves its
+ * progress. On Linux a signal is enough, since over RPC it would first wait 3 s. Windows has no
+ * such signal: pausing saves the progress, and then there is nothing to lose by killing it.
+ * =========================================================================================== */
+
 #[cfg(unix)]
 fn detach(command: &mut Command) {
     std::os::unix::process::CommandExt::process_group(command, 0);
 }
 
-/// Its own console, without a window: the Ctrl+C of ours does not reach it either.
 #[cfg(windows)]
 fn detach(command: &mut Command) {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -312,18 +327,14 @@ fn detach(command: &mut Command) {
 }
 
 impl Aria2 {
-    /// Asks it to save its progress and exit, like Ctrl+C. Whether it will.
     #[cfg(unix)]
     fn quit(&self) -> bool {
-        // Asked over RPC, it would first wait 3 s.
         Command::new("kill")
             .arg(self.child.borrow().id().to_string())
             .status()
             .is_ok_and(|status| status.success())
     }
 
-    /// Windows cannot send it a signal: a download saves its progress when it is paused, and then
-    /// there is nothing to lose by killing it.
     #[cfg(windows)]
     fn quit(&self) -> bool {
         self.pause_all();
@@ -353,7 +364,6 @@ impl Drop for Aria2 {
                 sleep(Duration::from_millis(20));
             }
         }
-        // If it already exited, kill does nothing: std remembers that the child was reaped.
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -366,6 +376,14 @@ impl Drop for RemoveDir<'_> {
         let _ = fs::remove_dir_all(self.0);
     }
 }
+
+/* =============================================================================================
+ * Checks and errors
+ * ---------------------------------------------------------------------------------------------
+ * Links, names and hashes come from the network. A name ending in `.aria2` would be mistaken
+ * for the control file of another download. The codes are those of the EXIT STATUS section of
+ * aria2c(1).
+ * =========================================================================================== */
 
 fn free_port() -> Result<u16> {
     Ok(TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port())
@@ -396,14 +414,12 @@ fn check_name(name: &str) -> Result<()> {
             && name != "."
             && name != ".."
             && !name.contains(|c: char| c == '/' || c == '\\' || c.is_control())
-            // It would be mistaken for the control file of another download.
             && !name.to_ascii_lowercase().ends_with(".aria2"),
         "file name not allowed: {name:?}"
     );
     Ok(())
 }
 
-/// `len` is the length of the hash in hexadecimal.
 fn hash_of(file: &Path, len: usize) -> Result<String> {
     fn read<H: Digest + Write>(file: &Path) -> io::Result<String> {
         let mut hash = H::new();
@@ -421,7 +437,6 @@ fn hash_of(file: &Path, len: usize) -> Result<String> {
     .with_context(|| format!("could not read {}", file.display()))
 }
 
-/// Codes from the EXIT STATUS section of aria2c(1).
 fn error_text(code: &str, message: &str) -> String {
     let text = match code {
         "2" => "the server took too long to respond",

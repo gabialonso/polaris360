@@ -1,4 +1,10 @@
-//! Walks, checks and copies a tree into a folder that is already open.
+/* =============================================================================================
+ * Verified copy
+ * ---------------------------------------------------------------------------------------------
+ * Walks, checks and copies a tree into a folder that is already open. Nothing is overwritten:
+ * every file is written under a temporary name, flushed, read back from the drive, compared and
+ * only then renamed.
+ * =========================================================================================== */
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -18,24 +24,34 @@ use sha1::{Digest, Sha1};
 
 use crate::Progress;
 
+/* =============================================================================================
+ * Limits
+ * ---------------------------------------------------------------------------------------------
+ * Small files are written together up to a number of bytes and files. Names have the limit of
+ * FATX, the file system of the console.
+ * =========================================================================================== */
+
 const BLOCK: u64 = 2 << 20;
-/// Small files are written together up to these limits.
 const BATCH_BYTES: u64 = 64 << 20;
 const BATCH_FILES: usize = 768;
 type Hash = sha1::digest::Output<Sha1>;
-/// Limit of FATX, the console's file system.
 const MAX_NAME: usize = 42;
+
+/* =============================================================================================
+ * What to copy
+ * ---------------------------------------------------------------------------------------------
+ * Each folder comes before its contents, with the problems visible so far: names FAT32 refuses,
+ * links and files of 4 GiB or more.
+ * =========================================================================================== */
 
 #[derive(Debug)]
 pub struct Item {
     from: PathBuf,
-    /// Relative to the root of the drive.
     to: PathBuf,
     dir: bool,
     size: u64,
 }
 
-/// What to create, each folder before its contents, and the problems visible so far.
 pub fn scan(src: &Path, dest: &Path) -> Result<(Vec<Item>, Vec<String>)> {
     if !dest.components().all(|c| matches!(c, Component::Normal(_))) {
         let problem = format!("the destination {} is outside the drive", dest.display());
@@ -86,7 +102,6 @@ fn walk(from: &Path, to: &Path, items: &mut Vec<Item>, problems: &mut Vec<String
         problems.push(format!("is a link or a special file: {}", from.display()));
         return Ok(());
     }
-    // With an empty destination, `src` maps to the root of the drive.
     if !to.as_os_str().is_empty() {
         items.push(Item {
             from: from.into(),
@@ -106,7 +121,14 @@ fn walk(from: &Path, to: &Path, items: &mut Vec<Item>, problems: &mut Vec<String
     Ok(())
 }
 
-/// Path to the open folder: if the drive goes away, this never leads to what replaces it.
+/* =============================================================================================
+ * Checking the drive
+ * ---------------------------------------------------------------------------------------------
+ * Its paths go through the open folder, so that if the drive goes away they never lead to what
+ * replaces it. The space counts whole clusters and up to 5 entries of 32 bytes per name, and
+ * what an interrupted copy left is deleted before writing.
+ * =========================================================================================== */
+
 fn path(root: &File) -> PathBuf {
     format!("/proc/self/fd/{}", root.as_raw_fd()).into()
 }
@@ -122,7 +144,6 @@ fn len(path: &Path) -> Result<Option<u64>> {
 
 pub fn check(items: &[Item], root: &File) -> Result<Vec<String>> {
     let stat = fstatvfs(root).context("could not get the free space")?;
-    // On FAT the fragment is the cluster.
     let cluster = stat.fragment_size();
     check_with(
         items,
@@ -145,16 +166,13 @@ fn check_with(items: &[Item], root: &Path, free: u64, cluster: u64) -> Result<Ve
             Ok(m) if item.dir && m.is_dir() => {}
             Ok(m) if !item.dir && m.is_file() && m.len() == item.size => {}
             Ok(_) => problems.push(format!("already exists and is different: {to}")),
-            // NotADirectory: the clash was already reported for the parent folder.
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
                 let size = if item.dir {
-                    // Up to 5 entries of 32 bytes per 42-character name, plus `.` and `..`.
                     let inside = inside.get(&Some(&*item.to)).unwrap_or(&0);
                     (inside * 5 + 2) * 32
                 } else {
                     item.size
                 };
-                // Leftovers of an interrupted copy are deleted before writing.
                 let left = len(&root.join(part(item))).unwrap_or_default().unwrap_or(0);
                 needed += size.next_multiple_of(cluster);
                 needed = needed.saturating_sub(left.next_multiple_of(cluster));
@@ -172,15 +190,21 @@ fn check_with(items: &[Item], root: &Path, free: u64, cluster: u64) -> Result<Ve
     Ok(problems)
 }
 
-/// Temporary name that only an earlier copy of this same file could have created.
 fn part(item: &Item) -> PathBuf {
     let id = Sha1::digest(format!("{:?} {}", item.to, item.size));
     let id = u64::from_be_bytes(*id.first_chunk().expect("SHA-1 is 20 bytes"));
     item.to.with_file_name(format!(".polaris-{id:016x}.part"))
 }
 
+/* =============================================================================================
+ * Copying
+ * ---------------------------------------------------------------------------------------------
+ * Progress is counted in half bytes, since each one is written and verified. Existing files go
+ * first: if one is different, it stops before writing anything. At the end the drive is also
+ * told to empty its own cache.
+ * =========================================================================================== */
+
 struct Meter<'a> {
-    /// In half bytes: each byte is written and verified.
     halves: u64,
     total: u64,
     last: Instant,
@@ -211,7 +235,6 @@ pub fn copy(items: &[Item], root: &File, progress: &mut dyn FnMut(Progress) -> b
         progress,
     };
     let mut missing = Vec::new();
-    // Existing files first: if one is different, stop before writing anything.
     for item in items {
         let to = base.join(&item.to);
         if item.dir || len(&to)?.is_none() {
@@ -240,21 +263,25 @@ pub fn copy(items: &[Item], root: &File, progress: &mut dyn FnMut(Progress) -> b
             size += item.size;
             size > BATCH_BYTES
         });
-        // A file larger than a batch goes on its own.
         let len = full.unwrap_or(files.len()).clamp(1, BATCH_FILES);
         let (batch, rest) = files.split_at(len.min(files.len()));
         copy_batch(batch, root, &base, &mut meter)?;
         files = rest;
     }
     syncfs(root).context("could not sync the drive")?;
-    // `syncfs` does not empty the drive's own cache; this does.
     root.sync_all().context("could not sync the root folder")
 }
 
-/// Files get their final name only once the whole batch is on the drive and matches the source.
-///
-/// Syncing and closing in batches matters on slow drives: each sync rewrites the allocation table,
-/// and with the `flush` option desktops use for FAT, Linux waits 0.1 s every time a file is closed.
+/* =============================================================================================
+ * Batches
+ * ---------------------------------------------------------------------------------------------
+ * Files get their final name once the whole batch is on the drive and matches. On slow drives
+ * each sync rewrites the allocation table and Linux waits 0.1 s per closed file, so both are
+ * done in batches, with the waits at the same time. Blocks are flushed strictly in order:
+ * jumping back and forth is what slows a flash drive down the most. After a failure files are
+ * emptied first, because closing would write what is still in memory.
+ * =========================================================================================== */
+
 fn copy_batch(batch: &[&Item], root: &File, base: &Path, meter: &mut Meter) -> Result<()> {
     let parts: Vec<_> = batch.iter().map(|item| base.join(part(item))).collect();
     for part in &parts {
@@ -265,7 +292,6 @@ fn copy_batch(batch: &[&Item], root: &File, base: &Path, meter: &mut Meter) -> R
     }
     let result = write_batch(batch, &parts, root, base, meter);
     if result.is_err() {
-        // If the drive is gone, the next copy cleans them up.
         for part in &parts {
             let _ = fs::remove_file(part);
         }
@@ -292,8 +318,6 @@ fn write_batch(
         if let [file] = files.as_slice() {
             return Ok(file.sync_all()?);
         }
-        // Only now that every file has its place on the drive, and strictly in order: jumping back
-        // and forth is what slows a flash drive down the most.
         for (item, file) in batch.iter().zip(&files) {
             for start in (0..item.size).step_by(BLOCK as usize) {
                 let len = BLOCK.min(item.size - start);
@@ -305,13 +329,11 @@ fn write_batch(
         Ok(syncfs(root)?)
     };
     let filled: Result<()> = fill();
-    // The wait for each file is spent at the same time.
     thread::scope(|scope| {
         for file in files {
             let failed = filled.is_err();
             scope.spawn(move || {
                 if failed {
-                    // Closing would first write what is still in memory.
                     let _ = file.set_len(0);
                 }
             });
@@ -330,9 +352,14 @@ fn write_batch(
     Ok(())
 }
 
-/// Reads and writes at the same time, so that neither disk waits for the other.
-///
-/// Without a `meter` the data may stay in memory, for the caller to flush.
+/* =============================================================================================
+ * Writing
+ * ---------------------------------------------------------------------------------------------
+ * Reads and writes at the same time, so that neither disk waits for the other. Each block
+ * starts on its way to the drive while the one before it ends; otherwise the speed would be
+ * that of the cache. SAFETY: the descriptor is open and the call takes no pointers.
+ * =========================================================================================== */
+
 fn write(item: &Item, part: &Path, mut meter: Option<&mut Meter>) -> Result<(File, Hash)> {
     let mut src = File::open(&item.from)?;
     let mut out = File::create_new(part)?;
@@ -348,7 +375,6 @@ fn write(item: &Item, part: &Path, mut meter: Option<&mut Meter>) -> Result<(Fil
                     break;
                 }
                 hash.update(&buf);
-                // The writer stopped, or has to know that reading failed.
                 if send.send(read.map(|_| buf)).is_err() {
                     break;
                 }
@@ -362,7 +388,6 @@ fn write(item: &Item, part: &Path, mut meter: Option<&mut Meter>) -> Result<(Fil
             ensure!(size <= item.size, "the source changed during the copy");
             out.write_all(&block)?;
             if let Some(meter) = &mut meter {
-                // Without this we would measure the speed of the cache.
                 flush(&out, start, block.len() as u64)?;
                 meter.tick(block.len(), 1, false)?;
             }
@@ -373,12 +398,8 @@ fn write(item: &Item, part: &Path, mut meter: Option<&mut Meter>) -> Result<(Fil
     Ok((out, hash))
 }
 
-/// Starts writing a block to the drive and waits for the one before it.
-///
-/// Unlike `sync_data`, it leaves the allocation table for the end and the drive is never idle.
 fn flush(file: &File, start: u64, len: u64) -> Result<()> {
     let sync = |start: u64, len: u64, flags| {
-        // SAFETY: the descriptor is open and the call takes no pointers.
         let result =
             unsafe { libc::sync_file_range(file.as_raw_fd(), start as i64, len as i64, flags) };
         nix::errno::Errno::result(result).map(drop)
@@ -392,6 +413,13 @@ fn flush(file: &File, start: u64, len: u64) -> Result<()> {
     }
     Ok(())
 }
+
+/* =============================================================================================
+ * Reading back
+ * ---------------------------------------------------------------------------------------------
+ * From the drive and not from memory. DONTNEED is a request: Linux drops the pages already
+ * written but does not guarantee it, and it does not reach the internal cache of the drive.
+ * =========================================================================================== */
 
 fn verify(part: &Path, expected: Hash, meter: &mut Meter) -> Result<()> {
     let mut written = uncached(File::open(part)?)?;
@@ -407,13 +435,8 @@ fn verify(part: &Path, expected: Hash, meter: &mut Meter) -> Result<()> {
     Ok(())
 }
 
-/// Opens a file to read it back from the drive, not from memory.
-///
-/// DONTNEED is a request: Linux drops pages already written, but does not guarantee it, and it does
-/// not reach the drive's internal cache.
 fn uncached(file: File) -> Result<File> {
     fadvise(&file, 0, 0, PosixFadviseAdvice::POSIX_FADV_DONTNEED)?;
-    // Without this, a small file takes two trips to the drive instead of one.
     fadvise(
         &file,
         0,
@@ -430,7 +453,6 @@ fn read(file: &mut File, buf: &mut Vec<u8>) -> io::Result<bool> {
 
 fn same(src: &Path, dest: &Path, meter: &mut Meter) -> Result<bool> {
     let (mut src, mut dest) = (File::open(src)?, File::open(dest)?);
-    // Another program may have just written it.
     dest.sync_data()?;
     dest = uncached(dest)?;
     let (mut a, mut b) = (Vec::new(), Vec::new());

@@ -1,5 +1,9 @@
-//! Orchestration ported from iso2god-rs (MIT), Copyright (c) 2023 Ilia Pozdnyakov.
-//! <https://github.com/iliazeus/iso2god-rs>. Full license in `LICENSE-iso2god`.
+/* =============================================================================================
+ * ISO conversion
+ * ---------------------------------------------------------------------------------------------
+ * To GOD or to a folder. Orchestration ported from iso2god-rs (MIT), Copyright (c) 2023 Ilia
+ * Pozdnyakov, https://github.com/iliazeus/iso2god-rs. Full license in `LICENSE-iso2god`.
+ * =========================================================================================== */
 
 mod detect;
 mod xdvdfs;
@@ -14,21 +18,20 @@ use iso2god::executable::{TitleExecutionInfo, TitleInfo, xbe::XbeHeader, xex::Xe
 use iso2god::{game_list, god};
 use xdvdfs::{Entry, Volume};
 
-// A real XEX has a few dozen fields.
+/* =============================================================================================
+ * Conversions
+ * ---------------------------------------------------------------------------------------------
+ * Always into a folder that did not exist; if one fails midway, what it wrote stays there. A
+ * GOD is `<TitleID>/<type>/<MediaID>`. The files of an ISO never add up to more than its size.
+ * =========================================================================================== */
+
 const MAX_XEX_FIELDS: u32 = 1024;
 
-/// Returns the path of the GOD header: `<out_dir>/<TitleID>/<type>/<MediaID>`.
-///
-/// `out_dir` must not exist. If the conversion fails midway, partial output stays there.
 pub fn iso_to_god(iso: &Path, out_dir: &Path) -> anyhow::Result<PathBuf> {
     let (volume, title, _) = open_game(iso)?;
     in_new_folder(out_dir, || write_god(&volume, &title, out_dir))
 }
 
-/// Extracts every file of the ISO and returns the folder with its default.xex or default.xbe.
-///
-/// `out_dir` must not exist. If the extraction fails midway, partial output stays there. The files
-/// never add up to more than the size of the ISO.
 pub fn iso_to_xex(iso: &Path, out_dir: &Path) -> anyhow::Result<PathBuf> {
     let (volume, _, entries) = open_game(iso)?;
     xdvdfs::check_names(&entries)?;
@@ -80,10 +83,16 @@ fn write_entry(volume: &Volume, entry: &Entry, path: &Path) -> anyhow::Result<()
     Ok(())
 }
 
+/* =============================================================================================
+ * Writing a GOD
+ * ---------------------------------------------------------------------------------------------
+ * Each part stores the hash of the next one, so they are linked from the end. Known limit: the
+ * padding at the end is not trimmed, so a GOD is as large as its ISO; trim it once a trimmed
+ * one has been checked on a console.
+ * =========================================================================================== */
+
 fn write_god(volume: &Volume, title: &TitleInfo, out_dir: &Path) -> anyhow::Result<PathBuf> {
     let exe_info = &title.execution_info;
-    // shortcut: trailing padding is not trimmed, so a GOD is as large as its ISO; trim after the
-    // last entry once a trimmed GOD has been checked on a console.
     let block_count = volume.len.div_ceil(god::BLOCK_SIZE);
     let part_count = block_count.div_ceil(god::BLOCKS_PER_PART);
 
@@ -104,7 +113,6 @@ fn write_god(volume: &Volume, title: &TitleInfo, out_dir: &Path) -> anyhow::Resu
         parts.push(part);
     }
 
-    // Each part stores the hash of the next one, so walk them from the end.
     let mut next_hash = None;
     let mut parts_size = 0;
     for part in parts.iter_mut().rev() {
@@ -135,6 +143,13 @@ fn write_god(volume: &Volume, title: &TitleInfo, out_dir: &Path) -> anyhow::Resu
     Ok(header_path)
 }
 
+/* =============================================================================================
+ * Executables
+ * ---------------------------------------------------------------------------------------------
+ * What iso2god does not check: it walks every declared field, even if there are billions, and
+ * subtracts addresses that may overflow. A real XEX has a few dozen fields.
+ * =========================================================================================== */
+
 fn read_title(volume: &Volume) -> anyhow::Result<TitleInfo> {
     if let Some(xex) = volume.root_file("default.xex")? {
         return Ok(TitleInfo {
@@ -158,7 +173,6 @@ fn read_xex<R: Read + Seek>(reader: &mut R) -> anyhow::Result<TitleExecutionInfo
         .read_exact(&mut header)
         .context("truncated default.xex")?;
     let fields = u32::from_be_bytes(std::array::from_fn(|i| header[0x14 + i]));
-    // iso2god walks every declared field, even if there are billions.
     ensure!(
         &header[..4] == b"XEX2" && fields <= MAX_XEX_FIELDS,
         "corrupt default.xex"
@@ -175,7 +189,6 @@ fn read_xbe<R: Read + Seek>(reader: &mut R) -> anyhow::Result<TitleExecutionInfo
         .read_exact(&mut header)
         .context("truncated default.xbe")?;
     let word = |at: usize| u32::from_le_bytes(std::array::from_fn(|i| header[at + i]));
-    // iso2god subtracts these addresses unchecked and panics in debug builds.
     ensure!(word(0x118) >= word(0x104), "corrupt default.xbe");
     reader.seek(SeekFrom::Start(start))?;
     let info = XbeHeader::read(reader)?.fields.execution_info;

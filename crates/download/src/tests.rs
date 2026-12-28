@@ -39,14 +39,19 @@ fn data(len: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Serves `body` at /ok and 404 elsewhere; records the start of every requested range.
+/* =============================================================================================
+ * Local server
+ * ---------------------------------------------------------------------------------------------
+ * Serves the body at /ok, with a pause per 16 KiB, answers 404 elsewhere and records the start
+ * of every requested range.
+ * =========================================================================================== */
+
 struct Server {
     port: u16,
     ranges: Arc<Mutex<Vec<Option<usize>>>>,
 }
 
 impl Server {
-    /// `delay`: pause per connection every 16 KiB.
     fn new(body: Vec<u8>, delay: Duration) -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -155,6 +160,13 @@ fn gone(pid: u32) -> bool {
     !String::from_utf8_lossy(&list.unwrap().stdout).contains("aria2c")
 }
 
+/* =============================================================================================
+ * Downloading and resuming
+ * ---------------------------------------------------------------------------------------------
+ * Pausing before closing, as Windows does, is tried on every system. Closing has to be quick:
+ * Polaris waits for it every time it pauses.
+ * =========================================================================================== */
+
 #[test]
 fn complete_segmented_download() {
     let (tmp, body) = (Temp::new(), data(4_000_000));
@@ -188,7 +200,6 @@ fn stops_and_resumes() {
     stop_and_resume(drop);
 }
 
-/// What Windows does, tried on every system.
 #[test]
 fn stops_and_resumes_by_pausing() {
     stop_and_resume(|mut aria| {
@@ -200,7 +211,6 @@ fn stops_and_resumes_by_pausing() {
 fn stop_and_resume(close: impl Fn(Aria2)) {
     let (tmp, body) = (Temp::new(), data(6_000_000));
     let hash = tmp.sha256(&body);
-    // Slow, so that it is still downloading when it is stopped.
     let slow = Server::new(body.clone(), Duration::from_millis(250));
     let aria = Aria2::start(1).unwrap();
     let gid = aria
@@ -210,7 +220,6 @@ fn stop_and_resume(close: impl Fn(Aria2)) {
     assert_ne!(aria.status(&gid).unwrap().state, State::Complete);
     let closing = Instant::now();
     close(aria);
-    // Polaris waits for this every time it pauses.
     assert!(closing.elapsed() < Duration::from_secs(2));
     assert!(tmp.0.join("a.iso.aria2").exists());
 
@@ -290,6 +299,13 @@ fn rejects_malicious_input() {
     assert!(bad_hash.is_err());
 }
 
+/* =============================================================================================
+ * Process
+ * ---------------------------------------------------------------------------------------------
+ * To see that aria2c dies with Polaris, the test runs itself again and that copy exits without
+ * cleaning up.
+ * =========================================================================================== */
+
 #[test]
 fn process_is_isolated_and_closed_on_drop() {
     let aria = Aria2::start(1).unwrap();
@@ -328,7 +344,6 @@ fn retries_when_the_port_is_busy() {
     assert_ne!(aria.port, busy_port);
 }
 
-/// Runs itself again: the child exits without running Drop.
 #[test]
 fn aria2_dies_with_polaris() {
     const VAR: &str = "POLARIS_TEST_ORPHAN";

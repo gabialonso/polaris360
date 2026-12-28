@@ -1,3 +1,9 @@
+/* =============================================================================================
+ * Demo
+ * ---------------------------------------------------------------------------------------------
+ * Invented games with invented art, shown only with `--demo`. Extra rows try long lists.
+ * =========================================================================================== */
+
 use crate::i18n::t;
 use crate::{Drive, State, table::Game};
 use slint::Image;
@@ -20,7 +26,6 @@ macro_rules! art {
     };
 }
 
-/// Invented games with invented art, shown only with `--demo`. `extra` adds rows to try long lists.
 pub fn games(extra: usize) -> Vec<Game> {
     let queued = |name: &str, size, format, step, progress, status: &str| Game {
         name: name.into(),

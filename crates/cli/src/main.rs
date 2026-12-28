@@ -1,3 +1,9 @@
+/* =============================================================================================
+ * Command line
+ * ---------------------------------------------------------------------------------------------
+ * The `polaris` binary: the whole process without a window. It speaks Spanish.
+ * =========================================================================================== */
+
 use std::{
     env, fs,
     io::{self, IsTerminal, Write},
@@ -23,7 +29,12 @@ Uso:
   polaris god <iso> <carpeta_salida>
   polaris resolve <url de MediaFire>";
 
-/// Writes to the terminal ignoring errors: with `polaris queue | head`, println! would panic.
+/* =============================================================================================
+ * Output and arguments
+ * ---------------------------------------------------------------------------------------------
+ * Printing never fails, so that `polaris queue | head` does not panic.
+ * =========================================================================================== */
+
 macro_rules! say {
     ($($arg:tt)*) => {{
         let _ = writeln!(io::stdout(), $($arg)*);
@@ -31,14 +42,19 @@ macro_rules! say {
 }
 
 fn parse_title_id(s: &str) -> Option<u32> {
-    // from_str_radix accepts a leading "+", hence the check on the digits.
     if s.len() != 8 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     u32::from_str_radix(s, 16).ok()
 }
 
-/// First word in the output that looks like a version ("26.06", "v1.10.7").
+/* =============================================================================================
+ * Doctor
+ * ---------------------------------------------------------------------------------------------
+ * Looks for the programs Polaris needs. Listing the RAR format is not enough for 7-Zip to
+ * extract it: the codec has to be there.
+ * =========================================================================================== */
+
 fn parse_version(output: &str) -> Option<&str> {
     output
         .split_whitespace()
@@ -51,7 +67,6 @@ fn parse_version(output: &str) -> Option<&str> {
         })
 }
 
-/// Looks at the codecs of `7z i`: listing the Rar format alone is not enough to extract.
 fn supports_rar(info: &str) -> bool {
     info.lines()
         .skip_while(|line| *line != "Codecs:")
@@ -126,9 +141,13 @@ fn god(iso: &Path, out_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Text from the network is printed without control characters.
-///
-/// Bidirectional marks could make a name look like another, and links may carry a password.
+/* =============================================================================================
+ * Text from the network
+ * ---------------------------------------------------------------------------------------------
+ * Shown without control characters or bidirectional marks, which could make a name look like
+ * another, and without the password a link may carry.
+ * =========================================================================================== */
+
 fn clean(s: &str) -> String {
     let mut clean = String::new();
     let mut rest = s;
@@ -170,8 +189,15 @@ fn resolve(url: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/* =============================================================================================
+ * Ctrl+C
+ * ---------------------------------------------------------------------------------------------
+ * The first one stops in order and saves the progress; the second leaves at once, and aria2c
+ * exits on its own when Polaris is gone. While a password is typed nothing is running, so it
+ * only restores the terminal.
+ * =========================================================================================== */
+
 static STOP: AtomicBool = AtomicBool::new(false);
-/// The terminal is not showing what is typed.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 
 fn open_queue() -> anyhow::Result<Queue> {
@@ -180,12 +206,10 @@ fn open_queue() -> anyhow::Result<Queue> {
 
 fn catch_ctrl_c() -> anyhow::Result<()> {
     ctrlc::set_handler(|| {
-        // Nothing is running while the password is typed.
         if HIDDEN.load(Ordering::Relaxed) {
             let _ = echo(true);
             std::process::exit(130);
         }
-        // Second time: leave now. aria2c exits on its own when it sees that Polaris is gone.
         if STOP.swap(true, Ordering::Relaxed) {
             std::process::exit(130);
         }
@@ -197,13 +221,19 @@ fn catch_ctrl_c() -> anyhow::Result<()> {
     .context("could not set up Ctrl+C")
 }
 
+/* =============================================================================================
+ * Password
+ * ---------------------------------------------------------------------------------------------
+ * Asked on the terminal without showing it. On Windows, SAFETY: the console handle belongs to
+ * this process and the mode outlives both calls.
+ * =========================================================================================== */
+
 #[cfg(windows)]
 fn echo(on: bool) -> anyhow::Result<()> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::System::Console::{ENABLE_ECHO_INPUT, GetConsoleMode, SetConsoleMode};
     let input = io::stdin().as_raw_handle();
     let mut mode = 0;
-    // SAFETY: the handle belongs to this process and `mode` outlives the call.
     let known = unsafe { GetConsoleMode(input, &mut mode) } != 0;
     ensure!(known, "a terminal is needed to type the password");
     let mode = if on {
@@ -211,7 +241,6 @@ fn echo(on: bool) -> anyhow::Result<()> {
     } else {
         mode & !ENABLE_ECHO_INPUT
     };
-    // SAFETY: as above.
     ensure!(
         unsafe { SetConsoleMode(input, mode) } != 0,
         "could not hide the password"
@@ -247,7 +276,6 @@ fn echo(on: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Asks on the terminal, without showing what is typed.
 fn ask_password() -> anyhow::Result<String> {
     echo(false)?;
     let _ = write!(io::stderr(), "Contraseña: ");
@@ -259,6 +287,13 @@ fn ask_password() -> anyhow::Result<String> {
     ensure!(!password.is_empty(), "no se escribió contraseña");
     Ok(password.to_owned())
 }
+
+/* =============================================================================================
+ * Queue
+ * ---------------------------------------------------------------------------------------------
+ * Adds, downloads and lists. The progress lines erase the previous ones, without wrapping long
+ * names; after Ctrl+C nothing is erased, so that the closing notice stays.
+ * =========================================================================================== */
 
 fn add(links: &[&str], dir: Option<&Path>) -> anyhow::Result<ExitCode> {
     catch_ctrl_c()?;
@@ -292,14 +327,11 @@ fn megabytes(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1e6)
 }
 
-/// `failed_links`: links that could not be added.
 fn download(queue: &Queue, failed_links: usize) -> anyhow::Result<ExitCode> {
     let terminal = io::stdout().is_terminal();
     let mut drawn = 0;
     let summary = queue.download(&STOP, |event| {
-        // After Ctrl+C nothing is erased: it would hide the closing notice.
         if drawn > 0 && !STOP.load(Ordering::Relaxed) {
-            // Erases the previous progress lines.
             let _ = write!(io::stdout(), "\x1b[{drawn}A\r\x1b[J");
             drawn = 0;
         }
@@ -309,7 +341,6 @@ fn download(queue: &Queue, failed_links: usize) -> anyhow::Result<ExitCode> {
                 for item in active {
                     let (done, total) = (item.status.done, item.status.total);
                     let percent = (done * 100).checked_div(total).unwrap_or(0);
-                    // No line wrap: a long name is cut and does not break the erasing.
                     say!(
                         "\x1b[?7l{percent:3} %  {} of {}  {}/s  {}\x1b[?7h",
                         megabytes(done),
@@ -473,6 +504,12 @@ fn show_queue() -> anyhow::Result<()> {
     Ok(())
 }
 
+/* =============================================================================================
+ * Entry point
+ * ---------------------------------------------------------------------------------------------
+ * Arguments are read as `args_os`: a path on Linux may not be UTF-8.
+ * =========================================================================================== */
+
 fn usage_error(message: &str) -> ExitCode {
     eprintln!("{message}\n\n{USAGE}");
     ExitCode::from(2)
@@ -481,7 +518,6 @@ fn usage_error(message: &str) -> ExitCode {
 fn main() -> ExitCode {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
 
-    // args_os: Linux paths may not be UTF-8, and env::args() would panic.
     let args: Vec<_> = env::args_os().skip(1).collect();
     let args: Vec<&Path> = args.iter().map(Path::new).collect();
     log::info!("arguments: {}", clean(&format!("{args:?}")));
@@ -535,6 +571,12 @@ fn main() -> ExitCode {
         }
     }
 }
+
+/* =============================================================================================
+ * Tests
+ * ---------------------------------------------------------------------------------------------
+ * The listing of a 7-Zip that reads RAR is written by hand, not captured.
+ * =========================================================================================== */
 
 #[cfg(test)]
 mod tests {
@@ -590,7 +632,6 @@ mod tests {
         }
     }
 
-    // Written by hand: there was no 7-Zip with RAR support to capture this from.
     #[test]
     fn rar_needs_the_codec_not_just_the_format() {
         let format = "Formats:\n 0  ...F..................  Rar5     rar r00       R a r ! 1A 07 01 00\n\nCodecs:\n";

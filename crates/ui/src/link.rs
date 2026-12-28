@@ -1,5 +1,9 @@
-//! Links of the form `polaris360:https://…`, which any page can offer. Nothing is looked up or
-//! downloaded until the user accepts.
+/* =============================================================================================
+ * Links from web pages
+ * ---------------------------------------------------------------------------------------------
+ * `polaris360:https://…`, which any page can offer. Nothing is looked up or downloaded until
+ * the user accepts.
+ * =========================================================================================== */
 
 use crate::i18n::t;
 #[cfg(target_os = "linux")]
@@ -12,6 +16,14 @@ use slint::{ComponentHandle, Model};
 use crate::{App, Offer, model};
 
 pub const SCHEME: &str = "polaris360:";
+
+/* =============================================================================================
+ * One window
+ * ---------------------------------------------------------------------------------------------
+ * On Linux, a second start hands its link to the open window over D-Bus, and an empty link only
+ * calls for it. Without a session bus each window works on its own.
+ * =========================================================================================== */
+
 #[cfg(target_os = "linux")]
 const NAME: &str = "io.github.gabialonso.polaris360";
 #[cfg(target_os = "linux")]
@@ -28,7 +40,6 @@ impl Inbox {
     }
 }
 
-/// Opens the window, or hands the link to the one already open. An empty link only calls for it.
 pub fn start(link: &str) -> Result<()> {
     let (sender, links) = channel();
     let _ = sender.send(link.to_owned());
@@ -40,26 +51,29 @@ pub fn start(link: &str) -> Result<()> {
         bus.call_method(Some(NAME), PATH, Some(NAME), "Open", &link)?;
         return Ok(());
     }
-    // Without a session bus the window still works, on its own.
     let app = crate::window(None)?;
     listen(&app, links);
     app.run()?;
     Ok(())
 }
 
-/// Holds the name of the app while the connection lives, and receives links under it.
 #[cfg(target_os = "linux")]
 fn claim(sender: Sender<String>) -> zbus::Result<zbus::blocking::Connection> {
     zbus::blocking::connection::Builder::session()
         .and_then(|bus| bus.serve_at(PATH, Inbox(sender)))
         .and_then(|bus| bus.name(NAME))
-        // By default a new process would take the name away from the open window.
         .and_then(|bus| {
             bus.allow_name_replacements(false)
                 .replace_existing_names(false)
                 .build()
         })
 }
+
+/* =============================================================================================
+ * Receiving links
+ * ---------------------------------------------------------------------------------------------
+ * Wayland does not let a window come to the front by itself, so the taskbar highlights it.
+ * =========================================================================================== */
 
 fn listen(app: &App, links: Receiver<String>) {
     let weak = app.as_weak();
@@ -87,7 +101,6 @@ fn listen(app: &App, links: Receiver<String>) {
     });
 }
 
-/// Wayland does not let a window come to the front by itself: the taskbar highlights it.
 fn call(app: &App) {
     use i_slint_backend_winit::{WinitWindowAccessor, winit::window::UserAttentionType};
     app.window().set_minimized(false);

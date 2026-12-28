@@ -23,6 +23,12 @@ export component Panel inherits Rectangle {
     background: Theme.panel;
 }
 
+/* =============================================================================================
+ * Anything that can be pressed
+ * ---------------------------------------------------------------------------------------------
+ * With the mouse, the keyboard or an accessibility tool.
+ * =========================================================================================== */
+
 export component Pressable inherits FocusScope {
     in property <bool> active: true;
     in property <string> label;
@@ -43,15 +49,20 @@ export component Pressable inherits FocusScope {
         }
         reject
     }
+
     touch := TouchArea {
         enabled: root.active;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
         if root.tip != "": Rectangle {
-            Tooltip { text: @markdown("\{root.tip}"); }
+            Tooltip {
+                text: @markdown("\{root.tip}");
+            }
         }
     }
+
     @children
+
     Rectangle {
         x: -3px;
         y: -3px;
@@ -61,11 +72,19 @@ export component Pressable inherits FocusScope {
         border-width: 2px;
         border-color: Theme.accent;
         opacity: root.has-focus ? 1 : 0;
-        animate opacity { duration: Theme.focus; easing: ease-out; }
+        animate opacity {
+            duration: Theme.focus;
+            easing: ease-out;
+        }
     }
 }
 
-// Slint's ScrollView only answers to the mouse.
+/* =============================================================================================
+ * Scrolling
+ * ---------------------------------------------------------------------------------------------
+ * The ScrollView of Slint only answers to the mouse; this one also to the keyboard.
+ * =========================================================================================== */
+
 export component Scroller inherits FocusScope {
     function scroll(y: length) {
         view.content-y = min(0px, max(y, view.visible-height - view.content-height));
@@ -88,10 +107,12 @@ export component Scroller inherits FocusScope {
         }
         accept
     }
+
     view := ScrollView {
         horizontal-scrollbar-policy: always-off;
         @children
     }
+
     Rectangle {
         x: -6px;
         y: -6px;
@@ -108,10 +129,10 @@ export component Button inherits Pressable {
     in property <image> icon;
     in property <bool> primary;
     in property <length> size: Theme.body;
-    // Shows only the icon.
     in property <bool> bare;
     height: 40px;
     horizontal-stretch: 0;
+
     Rectangle {
         border-radius: root.radius;
         opacity: root.active ? 1 : 0.45;
@@ -119,6 +140,7 @@ export component Button inherits Pressable {
         border-color: root.primary ? transparent : Theme.outline;
         background: root.primary ? (root.hovered ? Theme.accent-hover : Theme.accent) : root.hovered ? Theme.hover : Theme.raised;
         animate background { duration: Theme.focus; }
+
         HorizontalLayout {
             padding-left: 15px;
             padding-right: 15px;
@@ -126,7 +148,11 @@ export component Button inherits Pressable {
             alignment: center;
             if root.icon.width > 0: VerticalLayout {
                 alignment: center;
-                Icon { source: root.icon; tint: root.primary ? Theme.on-accent : Theme.text; }
+
+                Icon {
+                    source: root.icon;
+                    tint: root.primary ? Theme.on-accent : Theme.text;
+                }
             }
             if !root.bare: Label {
                 text: root.label;
@@ -148,20 +174,28 @@ export component NavItem inherits Pressable {
     radius: 9px;
     accessible-role: tab;
     accessible-item-selected: current;
+
     Rectangle {
         border-radius: root.radius;
         clip: true;
         background: root.current ? Theme.current : root.hovered ? Theme.raised : transparent;
-        if root.current: Rectangle { x: 0; width: 3px; background: Theme.accent; }
+        if root.current: Rectangle {
+            x: 0;
+            width: 3px;
+            background: Theme.accent;
+        }
     }
+
     Icon {
         x: root.compact ? (parent.width - self.width) / 2 : 12px;
         source: root.icon;
         tint: root.current ? Theme.accent : Theme.text-2;
     }
+
     if !root.compact: HorizontalLayout {
         padding-left: 44px;
         padding-right: 12px;
+
         Label {
             text: root.label;
             font-size: Theme.name;
@@ -169,6 +203,7 @@ export component NavItem inherits Pressable {
             horizontal-stretch: 1;
             accessible-role: none;
         }
+
         Label {
             text: root.count;
             font-size: Theme.small;
@@ -187,15 +222,18 @@ export component Chip inherits Pressable {
     accessible-role: radio-button;
     accessible-checkable: true;
     accessible-checked: current;
+
     Rectangle {
         border-radius: root.radius;
         border-width: 1px;
         border-color: root.current ? Theme.accent : root.problem ? Theme.error-line : Theme.line;
         background: root.current ? Theme.current : root.hovered ? Theme.raised : transparent;
     }
+
     HorizontalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
+
         Label {
             text: root.label;
             font-size: Theme.note;
@@ -214,10 +252,12 @@ export component Bar {
     accessible-value: round(value * 100);
     accessible-value-minimum: 0;
     accessible-value-maximum: 100;
+
     Rectangle {
         border-radius: self.height / 2;
         background: Theme.track;
     }
+
     Rectangle {
         x: 0;
         width: parent.width * clamp(root.value, 0, 1);
@@ -236,6 +276,7 @@ export component Capacity {
     accessible-value: total <= 0 ? 0 : round(min(1, (used + selected) / total) * 100);
     accessible-value-minimum: 0;
     accessible-value-maximum: 100;
+
     Rectangle {
         border-radius: self.height / 2;
         background: Theme.track;
@@ -253,6 +294,13 @@ export component Capacity {
     }
 }
 
+/* =============================================================================================
+ * Fields
+ * ---------------------------------------------------------------------------------------------
+ * The automation id does not depend on the language: it is for programs that operate the
+ * window, such as the UI tests.
+ * =========================================================================================== */
+
 export component Tick inherits Rectangle {
     in property <bool> on;
     width: 20px;
@@ -261,13 +309,17 @@ export component Tick inherits Rectangle {
     border-width: on ? 0px : 1.5px;
     border-color: Theme.box;
     background: on ? Theme.accent : Theme.field;
-    if root.on: Icon { width: 16px; height: 16px; source: Icons.check; tint: Theme.on-accent; }
+    if root.on: Icon {
+        width: 16px;
+        height: 16px;
+        source: Icons.check;
+        tint: Theme.on-accent;
+    }
 }
 
 export component Field inherits Rectangle {
     in property <image> icon;
     in property <string> placeholder;
-    /// For programs that operate the window, such as the UI tests; it does not depend on the language.
     in property <string> automation-id;
     in property <string> tip;
     in-out property <string> text <=> input.text;
@@ -282,14 +334,23 @@ export component Field inherits Rectangle {
     border-width: input.has-focus ? 2px : 1px;
     border-color: input.has-focus ? Theme.accent : Theme.box;
     background: Theme.field;
+
     TouchArea {
         mouse-cursor: MouseCursor.text;
         clicked => { input.focus(); }
         if root.tip != "": Rectangle {
-            Tooltip { text: @markdown("\{root.tip}"); }
+            Tooltip {
+                text: @markdown("\{root.tip}");
+            }
         }
     }
-    Icon { x: 13px; source: root.icon; tint: Theme.text-2; }
+
+    Icon {
+        x: 13px;
+        source: root.icon;
+        tint: Theme.text-2;
+    }
+
     Label {
         x: 43px;
         width: parent.width - 56px;
@@ -298,6 +359,7 @@ export component Field inherits Rectangle {
         color: Theme.text-2;
         accessible-role: none;
     }
+
     input := TextInput {
         x: 43px;
         width: parent.width - 56px;

@@ -1,19 +1,21 @@
-//! Directory tree of XDVDFS, the file system of Xbox discs.
-//!
-//! Volume descriptor: <https://xboxdevwiki.net/XDVDFS>. Directory entries, as read by
-//! `traverse_xiso` in <https://github.com/XboxDev/extract-xiso>, all little-endian:
-//!
-//! | Offset | Size | Field |
-//! |---|---|---|
-//! | 0 | 2 | Left child, in 4-byte units from the start of the table; 0 if none |
-//! | 2 | 2 | Right child, same units |
-//! | 4 | 4 | First sector of the data, from the start of the partition |
-//! | 8 | 4 | Size in bytes |
-//! | 12 | 1 | Attributes; 0x10 is a directory |
-//! | 13 | 1 | Name length |
-//! | 14 | n | Name |
-//!
-//! An empty directory has size 0 or a table filled with 0xFF.
+/* =============================================================================================
+ * XDVDFS, the file system of Xbox discs
+ * ---------------------------------------------------------------------------------------------
+ * Volume descriptor: https://xboxdevwiki.net/XDVDFS
+ * Directory entries, as `traverse_xiso` reads them in https://github.com/XboxDev/extract-xiso,
+ * little-endian:
+ *
+ *  Offset  Size  Field
+ *  0       2     Left child, in 4-byte units from the start of the table; 0 if none
+ *  2       2     Right child, same units
+ *  4       4     First sector of the data, from the start of the partition
+ *  8       4     Size in bytes
+ *  12      1     Attributes; 0x10 is a directory
+ *  13      1     Name length
+ *  14      n     Name
+ *
+ * An empty directory has size 0 or a table filled with 0xFF.
+ * =========================================================================================== */
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -23,15 +25,19 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, ensure};
 use iso2god::iso::{SECTOR_SIZE, VolumeDescriptor};
 
-// Generous limits: 360 paths top out around 260 characters and a disc holds thousands of files.
+/* =============================================================================================
+ * Volume and entries
+ * ---------------------------------------------------------------------------------------------
+ * The limits are generous: paths of the 360 top out around 260 characters and a disc holds
+ * thousands of files. An empty file may point anywhere.
+ * =========================================================================================== */
+
 const MAX_DEPTH: u32 = 64;
 const MAX_ENTRIES: usize = 100_000;
 
 pub struct Volume {
     pub file: File,
-    /// Start of the game partition in the file.
     pub root_offset: u64,
-    /// Bytes from there to the end of the file.
     pub len: u64,
     root: Extent,
 }
@@ -47,7 +53,6 @@ impl Extent {
         self.sector as u64 * SECTOR_SIZE
     }
 
-    /// Empty files may point anywhere.
     fn end(self) -> u64 {
         if self.size == 0 {
             return 0;
@@ -57,13 +62,20 @@ impl Extent {
 }
 
 pub struct Entry {
-    /// Index of its folder in the list; `None` in the root.
     pub parent: Option<usize>,
     pub name: Vec<u8>,
     pub is_dir: bool,
     pub data: Extent,
     depth: u32,
 }
+
+/* =============================================================================================
+ * Reading the tree
+ * ---------------------------------------------------------------------------------------------
+ * Each folder comes before its contents, and an ISO that does not hold all their data is
+ * refused. On Windows reading at a position moves the cursor of the file, so `reader` always
+ * places it again and does not stop at the end of the data.
+ * =========================================================================================== */
 
 impl Volume {
     pub fn open(iso: &Path) -> anyhow::Result<Volume> {
@@ -80,14 +92,12 @@ impl Volume {
         })
     }
 
-    /// A reader placed at the start of `data`; it does not stop at its end.
     pub fn reader(&self, data: Extent) -> anyhow::Result<BufReader<&File>> {
         let mut file = &self.file;
         file.seek(SeekFrom::Start(self.root_offset + data.start()))?;
         Ok(BufReader::new(file))
     }
 
-    /// The file called `name` in the root, ignoring case.
     pub fn root_file(&self, name: &str) -> anyhow::Result<Option<Extent>> {
         let mut entries = Vec::new();
         self.read_dir(self.root, None, 1, &mut entries)?;
@@ -97,7 +107,6 @@ impl Volume {
         Ok(found.map(|e| e.data))
     }
 
-    /// Every entry, each folder before its contents. Fails if the ISO does not hold all their data.
     pub fn entries(&self) -> anyhow::Result<Vec<Entry>> {
         let mut entries = Vec::new();
         self.read_dir(self.root, None, 1, &mut entries)?;
@@ -181,7 +190,6 @@ fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
     std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
 }
 
-/// Moves the cursor of the file, so `Volume::reader` always places it again.
 #[cfg(windows)]
 fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
     use std::os::windows::fs::FileExt;
@@ -196,14 +204,19 @@ fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result
     Ok(())
 }
 
-/// Names come from the ISO: only what is safe here and valid on FAT32 gets through.
+/* =============================================================================================
+ * Names
+ * ---------------------------------------------------------------------------------------------
+ * They come from the ISO: only what is safe here and valid on FAT32 gets through. Known limit:
+ * ASCII only, because the encoding of other names is unknown; allow them when a real game needs
+ * it.
+ * =========================================================================================== */
+
 pub fn check_names(entries: &[Entry]) -> anyhow::Result<()> {
     let mut seen = HashSet::new();
     for entry in entries {
         let name = &entry.name;
         let shown = name.escape_ascii();
-        // shortcut: ASCII only, because the encoding of other names is unknown; allow them when a
-        // real game needs it.
         ensure!(
             !matches!(name.last(), None | Some(b'.' | b' '))
                 && name
@@ -219,7 +232,6 @@ pub fn check_names(entries: &[Entry]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Relative path of an entry that passed `check_names`.
 pub fn path(entries: &[Entry], index: usize) -> PathBuf {
     let chain = std::iter::successors(Some(&entries[index]), |e| e.parent.map(|i| &entries[i]));
     let names: Vec<_> = chain.map(|e| String::from_utf8_lossy(&e.name)).collect();

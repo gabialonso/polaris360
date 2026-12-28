@@ -1,9 +1,20 @@
-//! What each operating system does its own way.
+/* =============================================================================================
+ * What each operating system does its own way
+ * ---------------------------------------------------------------------------------------------
+ * Free space, console windows, permissions and the last check of the extracted tree.
+ * =========================================================================================== */
 
 #[cfg(unix)]
 pub use unix::*;
 #[cfg(windows)]
 pub use windows::*;
+
+/* =============================================================================================
+ * Linux
+ * ---------------------------------------------------------------------------------------------
+ * Links may stay if they lead inside the folder. Hard links count their names: one that is
+ * missing here is outside.
+ * =========================================================================================== */
 
 #[cfg(unix)]
 mod unix {
@@ -18,7 +29,6 @@ mod unix {
 
     use crate::walk;
 
-    /// Bytes free where `dir` is.
     pub fn free_space(dir: &Path) -> Result<u64> {
         let stat = nix::sys::statvfs::statvfs(dir)
             .with_context(|| format!("could not read the free space in {}", dir.display()))?;
@@ -27,7 +37,6 @@ mod unix {
 
     pub fn hide_console(_: &mut Command) {}
 
-    /// Makes a folder accessible to its owner.
     pub fn open_up(dir: &Path, meta: &Metadata) -> io::Result<()> {
         let mode = meta.permissions().mode();
         if mode & 0o700 != 0o700 {
@@ -65,6 +74,15 @@ mod unix {
     }
 }
 
+/* =============================================================================================
+ * Windows
+ * ---------------------------------------------------------------------------------------------
+ * SAFETY: every pointer given to the system comes from a value that outlives the call, the path
+ * ends in zero and the handle stays open. `check_entries` already refused the links it knew of,
+ * so here there must be none; a file with more than one name is a hard link. Without its flag,
+ * each program would open a console window.
+ * =========================================================================================== */
+
 #[cfg(windows)]
 mod windows {
     use std::fs::{File, Metadata};
@@ -80,11 +98,9 @@ mod windows {
 
     use crate::walk;
 
-    /// Bytes free where `dir` is.
     pub fn free_space(dir: &Path) -> Result<u64> {
         let wide: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
         let mut free = 0;
-        // SAFETY: `wide` ends in 0 and `free` outlives the call; the others may be null.
         let done = unsafe {
             GetDiskFreeSpaceExW(
                 wide.as_ptr(),
@@ -100,7 +116,6 @@ mod windows {
         Ok(free)
     }
 
-    /// Without this, a console window opens for every program the app starts.
     pub fn hide_console(cmd: &mut Command) {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
@@ -110,7 +125,6 @@ mod windows {
         Ok(())
     }
 
-    /// `check_entries` already refused the links it knew of: here there must be none.
     pub fn check_tree(root: &Path) -> Result<()> {
         for (path, meta) in walk(root).context("could not check the extracted files")? {
             let shown = path.strip_prefix(root).unwrap_or(&path).display();
@@ -120,11 +134,9 @@ mod windows {
         Ok(())
     }
 
-    /// How many names a file has: more than one means hard links.
     fn names(path: &Path) -> io::Result<u32> {
         let file = File::open(path)?;
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        // SAFETY: the handle is open and `info` outlives the call.
         let done = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
         if done == 0 {
             return Err(io::Error::last_os_error());

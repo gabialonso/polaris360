@@ -15,13 +15,37 @@ component Option inherits HorizontalLayout {
     padding-right: 24px;
     spacing: 16px;
     height: 76px;
-    VerticalLayout { alignment: center; Icon { source: root.icon; tint: Theme.text-2; width: 24px; height: 24px; } }
+
+    VerticalLayout {
+        alignment: center;
+
+        Icon {
+            source: root.icon;
+            tint: Theme.text-2;
+            width: 24px;
+            height: 24px;
+        }
+    }
+
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
-        Label { text: root.label; font-size: Theme.name; font-weight: 600; }
-        Label { text: root.note; font-size: Theme.note; wrap: word-wrap; max-height: 42px; color: Theme.text-2; }
+
+        Label {
+            text: root.label;
+            font-size: Theme.name;
+            font-weight: 600;
+        }
+
+        Label {
+            text: root.note;
+            font-size: Theme.note;
+            wrap: word-wrap;
+            max-height: 42px;
+            color: Theme.text-2;
+        }
     }
+
     VerticalLayout {
         alignment: center;
         @children
@@ -34,16 +58,24 @@ component Choice inherits Pressable {
     accessible-role: radio-button;
     accessible-checkable: true;
     accessible-checked: current;
+
     Rectangle {
         border-radius: 8px;
         border-width: 1px;
         border-color: root.current ? Theme.accent : Theme.outline;
         background: root.current ? Theme.current : root.hovered ? Theme.hover : Theme.raised;
     }
+
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        Label { text: root.label; font-weight: root.current ? 600 : 400; color: Theme.text; accessible-role: none; }
+
+        Label {
+            text: root.label;
+            font-weight: root.current ? 600 : 400;
+            color: Theme.text;
+            accessible-role: none;
+        }
     }
 }
 
@@ -58,27 +90,59 @@ export component Settings {
     VerticalLayout {
         alignment: start;
         spacing: 12px;
+
         Panel {
             VerticalLayout {
                 Option {
                     label: @tr("Download folder");
                     icon: Icons.folder;
                     note: root.folder;
-                    HorizontalLayout { spacing: 10px; Button { label: @tr("Open"); icon: Icons.folder; clicked => { root.open-folder(); } } Button { label: @tr("Change"); clicked => { root.change-folder(); } } }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        Button {
+                            label: @tr("Open");
+                            icon: Icons.folder;
+                            clicked => { root.open-folder(); }
+                        }
+
+                        Button {
+                            label: @tr("Change");
+                            clicked => { root.change-folder(); }
+                        }
+                    }
                 }
-                Rectangle { height: 1px; background: Theme.line; }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line;
+                }
+
                 Option {
                     label: @tr("Language");
                     icon: Icons.info;
                     note: @tr("Changes the language of the app");
+
                     HorizontalLayout {
                         spacing: 6px;
-                        Choice { label: "Español"; current: root.options.language == "es"; clicked => { root.options.language = "es"; root.save(); } }
-                        Choice { label: "English"; current: root.options.language == "en"; clicked => { root.options.language = "en"; root.save(); } }
+
+                        Choice {
+                            label: "Español";
+                            current: root.options.language == "es";
+                            clicked => { root.options.language = "es"; root.save(); }
+                        }
+
+                        Choice {
+                            label: "English";
+                            current: root.options.language == "en";
+                            clicked => { root.options.language = "en"; root.save(); }
+                        }
                     }
                 }
             }
         }
+
         Panel {
             VerticalLayout {
                 Pressable {
@@ -88,40 +152,101 @@ export component Settings {
                     accessible-expandable: true;
                     accessible-expanded: root.advanced;
                     clicked => { root.advanced = !root.advanced; }
+
                     HorizontalLayout {
                         padding-left: 24px;
                         spacing: 12px;
-                        VerticalLayout { alignment: center; Icon { source: root.advanced ? Icons.down : Icons.right; } }
-                        Label { text: @tr("Advanced options"); font-size: Theme.name; font-weight: 600; horizontal-stretch: 1; accessible-role: none; }
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Icon {
+                                source: root.advanced ? Icons.down : Icons.right;
+                            }
+                        }
+
+                        Label {
+                            text: @tr("Advanced options");
+                            font-size: Theme.name;
+                            font-weight: 600;
+                            horizontal-stretch: 1;
+                            accessible-role: none;
+                        }
                     }
                 }
+
                 Rectangle {
                     height: root.advanced ? 154px : 0px;
                     clip: true;
-                    animate height { duration: Theme.open; easing: ease-out; }
+                    animate height {
+                        duration: Theme.open;
+                        easing: ease-out;
+                    }
                     if self.height > 0: VerticalLayout {
                         y: 0;
                         height: 154px;
-                        Rectangle { height: 1px; background: Theme.line; }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.line;
+                        }
+
                         Option {
                             label: @tr("Simultaneous downloads");
                             icon: Icons.download;
                             note: @tr("How many files download at the same time");
+
                             HorizontalLayout {
-                                Button { label: "-"; width: 40px; active: root.options.downloads > 1; accessible-label: @tr("Fewer downloads"); clicked => { root.options.downloads -= 1; root.save(); } }
-                                Label { text: root.options.downloads; width: 52px; horizontal-alignment: center; font-weight: 600; accessible-live-region: polite; }
-                                Button { label: "+"; width: 40px; active: root.options.downloads < 5; accessible-label: @tr("More downloads"); clicked => { root.options.downloads += 1; root.save(); } }
+                                Button {
+                                    label: "-";
+                                    width: 40px;
+                                    active: root.options.downloads > 1;
+                                    accessible-label: @tr("Fewer downloads");
+                                    clicked => { root.options.downloads -= 1; root.save(); }
+                                }
+
+                                Label {
+                                    text: root.options.downloads;
+                                    width: 52px;
+                                    horizontal-alignment: center;
+                                    font-weight: 600;
+                                    accessible-live-region: polite;
+                                }
+
+                                Button {
+                                    label: "+";
+                                    width: 40px;
+                                    active: root.options.downloads < 5;
+                                    accessible-label: @tr("More downloads");
+                                    clicked => { root.options.downloads += 1; root.save(); }
+                                }
                             }
                         }
-                        Rectangle { height: 1px; background: Theme.line; }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.line;
+                        }
+
                         Option {
                             label: @tr("ISO images");
                             icon: Icons.convert;
                             note: @tr("GOD goes to the Content folder on the USB; the game folder goes to Games");
+
                             HorizontalLayout {
                                 spacing: 6px;
-                                Choice { label: @tr("Convert to GOD"); current: root.options.iso-to-god; clicked => { root.options.iso-to-god = true; root.save(); } }
-                                Choice { label: @tr("Keep as folder"); current: !root.options.iso-to-god; clicked => { root.options.iso-to-god = false; root.save(); } }
+
+                                Choice {
+                                    label: @tr("Convert to GOD");
+                                    current: root.options.iso-to-god;
+                                    clicked => { root.options.iso-to-god = true; root.save(); }
+                                }
+
+                                Choice {
+                                    label: @tr("Keep as folder");
+                                    current: !root.options.iso-to-god;
+                                    clicked => { root.options.iso-to-god = false; root.save(); }
+                                }
                             }
                         }
                     }

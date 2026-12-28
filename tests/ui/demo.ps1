@@ -1,4 +1,8 @@
-# The real window with made-up games: pwsh tests/ui/demo.ps1 -App target/debug/polaris360.exe
+<# ============================================================================================
+   The real window with made-up games
+   --------------------------------------------------------------------------------------------
+   pwsh tests/ui/demo.ps1 -App target/debug/polaris360.exe
+   ============================================================================================ #>
 
 param([Parameter(Mandatory)][string]$App, [string]$Output = 'target/ui-tests/demo')
 

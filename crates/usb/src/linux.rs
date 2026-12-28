@@ -1,4 +1,9 @@
-//! Drives through UDisks, and what the copy needs from Linux.
+/* =============================================================================================
+ * Drives on Linux
+ * ---------------------------------------------------------------------------------------------
+ * Through UDisks, the system service desktops use. It also answers inside a Flatpak, which sees
+ * neither the devices nor the programs of the system.
+ * =========================================================================================== */
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -15,16 +20,20 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 use crate::{Drive, Progress, tree};
 
-/// Mount points that give away the system disk.
+/* =============================================================================================
+ * Finding drives
+ * ---------------------------------------------------------------------------------------------
+ * Only partitions of external drives. One with a system mount point, swap, LVM or RAID counts
+ * as the system disk and is never offered. UDisks tells whether the device is read-only, not
+ * whether it is mounted that way.
+ * =========================================================================================== */
+
 const SYSTEM: [&str; 7] = ["/", "/boot", "/boot/efi", "/efi", "/home", "/usr", "/var"];
 
-/// What UDisks knows, by object, interface and property.
 type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
 
-/// A partition of a drive and what it takes to act on it.
 struct Found {
     drive: Drive,
-    /// `st_dev` of its files once mounted.
     number: u64,
     partition: OwnedObjectPath,
     disk: OwnedObjectPath,
@@ -43,7 +52,6 @@ fn find() -> Result<Vec<Found>> {
     )?;
     let mut all = parse(&answer.body().deserialize()?);
     for Found { drive, .. } in &mut all {
-        // UDisks reports whether the device is read-only, not whether it is mounted that way.
         if let Some(Ok(stat)) = drive.mount.as_deref().map(statvfs) {
             drive.read_only |= stat.flags().contains(FsFlags::ST_RDONLY);
             drive.free = Some(stat.blocks_available() * stat.fragment_size());
@@ -52,8 +60,6 @@ fn find() -> Result<Vec<Found>> {
     Ok(all)
 }
 
-/// Calls UDisks, the system service desktops use. It also answers inside a Flatpak, which sees
-/// neither the devices nor the programs of the system.
 fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(
     path: &str,
     interface: &str,
@@ -123,12 +129,17 @@ fn get<'a, T: TryFrom<&'a Value<'a>>>(
     T::try_from(properties.get(name)?).ok()
 }
 
-/// UDisks ends paths with a zero byte.
 fn unix_path(value: &Value) -> Option<PathBuf> {
     let bytes = Vec::<u8>::try_from(value.try_clone().ok()?).ok()?;
     let bytes = bytes.strip_suffix(b"\0").unwrap_or(&bytes);
     Some(OsStr::from_bytes(bytes).into())
 }
+
+/* =============================================================================================
+ * Block devices
+ * ---------------------------------------------------------------------------------------------
+ * The physical drive is found also through LUKS. UDisks ends paths with a zero byte.
+ * =========================================================================================== */
 
 struct Block<'a> {
     block: &'a HashMap<String, OwnedValue>,
@@ -149,18 +160,15 @@ impl<'a> Block<'a> {
         })
     }
 
-    /// The physical drive it is on, also through LUKS.
     fn disk(&self, objects: &Objects) -> Option<OwnedObjectPath> {
         let path = |name| get::<&ObjectPath>(self.block, name).filter(|path| path.as_str() != "/");
         if let Some(disk) = path("Drive") {
             return Some(disk.clone().into());
         }
         let locked = objects.get(path("CryptoBackingDevice")?)?;
-        // The one below has a drive or is again on LUKS, never on itself.
         Block::new(locked)?.disk(objects)
     }
 
-    /// UDisks does not say what is on top of LVM or RAID, so any of them counts as the system.
     fn is_system(&self) -> bool {
         get::<&str>(self.block, "IdUsage") == Some("raid")
             || get::<&str>(self.block, "IdType") == Some("swap")
@@ -187,7 +195,15 @@ impl<'a> Block<'a> {
     }
 }
 
-/// The same drive as it is now. Another with the same device, label and size looks identical.
+/* =============================================================================================
+ * Copying
+ * ---------------------------------------------------------------------------------------------
+ * The drive is looked for again and its mount point checked before writing. Another with the
+ * same device, label and size looks identical. A file already there with the same size is
+ * compared before anything is written: skipped if it matches, an error if not. An interrupted
+ * copy is resumed by calling it again.
+ * =========================================================================================== */
+
 fn current(drive: &Drive) -> Result<Found> {
     let same =
         |d: &Drive| d.device == drive.device && d.label == drive.label && d.size == drive.size;
@@ -197,7 +213,6 @@ fn current(drive: &Drive) -> Result<Found> {
         .with_context(|| format!("{} is no longer connected or has changed", drive.device))
 }
 
-/// Opens the root of the drive after checking that it is writable.
 fn open_root(drive: &Drive) -> Result<File> {
     let Found {
         drive: now, number, ..
@@ -232,10 +247,6 @@ fn open_root(drive: &Drive) -> Result<File> {
     Ok(root)
 }
 
-/// Problems that prevent copying; empty means it is fine to copy.
-///
-/// A file already there with the same size is not reported: `copy` compares the contents before
-/// writing anything, skips it if they match and fails if they differ.
 pub fn check(src: &Path, drive: &Drive, dest: &Path) -> Result<Vec<String>> {
     Ok(prepare(src, drive, dest)?.2)
 }
@@ -254,9 +265,6 @@ fn prepare(
     Ok((items, root, problems))
 }
 
-/// Copies the contents of `src` (or the file `src`) as `dest`, never overwriting anything.
-///
-/// Cancelling is an error. To resume an interrupted copy, call it again with the same arguments.
 pub fn copy(
     src: &Path,
     drive: &Drive,
@@ -273,12 +281,16 @@ pub fn copy(
     })
 }
 
-/// Mounts a drive that is plugged in, where the desktop would.
+/* =============================================================================================
+ * Mounting and ejecting
+ * ---------------------------------------------------------------------------------------------
+ * Mounted where the desktop would. Ejecting powers off the whole drive.
+ * =========================================================================================== */
+
 pub fn mount(drive: &Drive) -> Result<()> {
     act(&current(drive)?.partition, "Filesystem", "Mount")
 }
 
-/// Unmounts the partition and powers off the whole drive.
 pub fn eject(drive: &Drive) -> Result<()> {
     let now = current(drive)?;
     if now.drive.mount.is_some() {

@@ -1,3 +1,12 @@
+/* =============================================================================================
+ * Internet Archive
+ * ---------------------------------------------------------------------------------------------
+ * An item gives its original files; `/download/<item>/<file>` gives only that one, which may be
+ * in a subfolder. The stable link is already the direct one, because the site redirects to the
+ * server that has the file. Internal files that the API marks as original are left out, and a
+ * name that does not fit in a link does not make the others fail.
+ * =========================================================================================== */
+
 use anyhow::{Context, Result, bail, ensure};
 use percent_encoding::percent_decode_str;
 use serde_json::Value;
@@ -7,7 +16,6 @@ use crate::{RemoteFile, fixed_name, hex, parse_json, size};
 
 const INTERNAL: [&str; 3] = ["Metadata", "Item Tile", "Storj Upload Trigger"];
 
-/// An item gives its original files; `/download/<item>/<file>`, only that one.
 pub(crate) fn list(link: &Url, fetch: &impl Fn(&str) -> Result<String>) -> Result<Vec<RemoteFile>> {
     let path: Vec<_> = link.path_segments().into_iter().flatten().collect();
     let (item, wanted) = match path.as_slice() {
@@ -51,12 +59,10 @@ pub(crate) fn list(link: &Url, fetch: &impl Fn(&str) -> Result<String>) -> Resul
         .iter()
         .filter(|file| {
             file["source"] == "original"
-                // Internal files that the API marks as original.
                 && !INTERNAL.iter().any(|format| file["format"] == *format)
                 && file["name"] != reviews.as_str()
                 && !is_private(file)
         })
-        // A name that does not fit in a URL must not make the other files fail.
         .filter_map(|file| remote_file(item, file).ok())
         .collect::<Vec<_>>();
     ensure!(
@@ -66,7 +72,6 @@ pub(crate) fn list(link: &Url, fetch: &impl Fn(&str) -> Result<String>) -> Resul
     Ok(files)
 }
 
-/// The stable link is already the direct one: archive.org redirects to the server that has the file.
 pub(crate) fn direct(link: &Url, fetch: &impl Fn(&str) -> Result<String>) -> Result<RemoteFile> {
     let mut files = list(link, fetch)?;
     ensure!(files.len() == 1, "the link is an item, not a file");
@@ -78,7 +83,6 @@ fn is_private(file: &Value) -> bool {
 }
 
 fn remote_file(item: &str, file: &Value) -> Result<RemoteFile> {
-    // It may include subfolders: "disc 2/demo.iso".
     let path = file["name"].as_str().unwrap_or_default();
     let parts: Vec<_> = path.split('/').collect();
     ensure!(

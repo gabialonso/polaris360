@@ -1,3 +1,10 @@
+/* =============================================================================================
+ * Resolvers
+ * ---------------------------------------------------------------------------------------------
+ * Turn a link into the files it holds, and each file into a direct link when it is time to
+ * download it.
+ * =========================================================================================== */
+
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -11,6 +18,13 @@ mod generic;
 mod mediafire;
 mod pixeldrain;
 
+/* =============================================================================================
+ * Files
+ * ---------------------------------------------------------------------------------------------
+ * The version is an ETag or Last-Modified: if it changes, the server has a different file. When
+ * a server does not answer, the network may be at fault and not the file.
+ * =========================================================================================== */
+
 const MAX_BODY: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -20,11 +34,9 @@ pub struct RemoteFile {
     pub url: String,
     pub sha256: Option<String>,
     pub sha1: Option<String>,
-    /// ETag or Last-Modified: if it changes, the server has a different file.
     pub version: Option<String>,
 }
 
-/// The server did not answer: the network may be at fault, not the file.
 pub fn is_offline(error: &anyhow::Error) -> bool {
     use ureq::Error::{ConnectionFailed, HostNotFound, Io, Timeout};
     error.chain().any(|cause| {
@@ -35,10 +47,13 @@ pub fn is_offline(error: &anyhow::Error) -> bool {
     })
 }
 
-/// Lists the files of a link. `url` is a stable link that does not expire.
-///
-/// `name` is unique within the list: it is the name to save the file under, even if
-/// `direct` returns the original one.
+/* =============================================================================================
+ * Links
+ * ---------------------------------------------------------------------------------------------
+ * `list` gives stable links that do not expire, with names that are unique in the list;
+ * `direct` resolves one of them just before downloading.
+ * =========================================================================================== */
+
 pub fn list(link: &str) -> Result<Vec<RemoteFile>> {
     let url = parse_url(link)?;
     let agent = agent();
@@ -53,7 +68,6 @@ pub fn list(link: &str) -> Result<Vec<RemoteFile>> {
     Ok(files)
 }
 
-/// Freshly resolved direct link for a `url` returned by `list`.
 pub fn direct(url: &str) -> Result<RemoteFile> {
     let url = parse_url(url)?;
     let agent = agent();
@@ -66,7 +80,6 @@ pub fn direct(url: &str) -> Result<RemoteFile> {
     }
 }
 
-/// A MediaFire file with its direct link, or the pages of a folder.
 pub fn resolve_mediafire(url: &str) -> Result<Vec<RemoteFile>> {
     let agent = agent();
     let fetch = |url: &str| get(&agent, url);
@@ -76,6 +89,13 @@ pub fn resolve_mediafire(url: &str) -> Result<Vec<RemoteFile>> {
         Ok(vec![mediafire::direct(url, &fetch)?])
     }
 }
+
+/* =============================================================================================
+ * Sites
+ * ---------------------------------------------------------------------------------------------
+ * Known by their exact host. They are read over https without leaving that host, and each
+ * interprets its own errors, which come in the body of a 4xx.
+ * =========================================================================================== */
 
 #[derive(Debug, PartialEq)]
 enum Site {
@@ -107,14 +127,12 @@ fn parse_url(link: &str) -> Result<Url> {
 fn agent() -> Agent {
     Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
-        // The APIs send the error details in the body of a 4xx.
         .http_status_as_error(false)
         .user_agent("Mozilla/5.0 (compatible)")
         .build()
         .into()
 }
 
-/// Reads text from one of the known sites, always over https and without leaving its host.
 fn get(agent: &Agent, url: &str) -> Result<String> {
     let host = Url::parse(url)?.host_str().unwrap_or_default().to_owned();
     let mut response = agent
@@ -129,7 +147,6 @@ fn get(agent: &Agent, url: &str) -> Result<String> {
         response.get_uri().host() == Some(&host),
         "{host} redirected to another site"
     );
-    // Each site interprets its own JSON errors.
     ensure!(
         response.status().is_success() || response.body().mime_type() == Some("application/json"),
         "{host} responded {}",
@@ -148,7 +165,14 @@ fn parse_json(json: &str) -> Result<Value> {
     serde_json::from_str(json).context("the site returned a response that is not JSON")
 }
 
-/// The name ends up in a local path: it must not leave the download folder.
+/* =============================================================================================
+ * Names and values
+ * ---------------------------------------------------------------------------------------------
+ * A name ends up in a local path, so it must not leave the download folder. In a list it is
+ * fixed instead of refused, so that the other files do not fail. Repeated names get their
+ * number first, which keeps the parts of a RAR together.
+ * =========================================================================================== */
+
 fn safe_name(name: &str) -> Result<String> {
     ensure!(
         !matches!(name, "" | "." | "..")
@@ -158,7 +182,6 @@ fn safe_name(name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
-/// In a list, an invalid name is fixed so that it cannot make the other files fail.
 fn fixed_name(name: &str) -> String {
     match name {
         "" | "." | ".." => "unnamed".into(),
@@ -166,7 +189,6 @@ fn fixed_name(name: &str) -> String {
     }
 }
 
-/// Depending on the API, the size comes as a number or as text.
 fn size(value: &Value) -> Option<u64> {
     value.as_u64().or_else(|| value.as_str()?.parse().ok())
 }
@@ -178,8 +200,6 @@ fn hex(value: &Value, len: usize) -> Option<String> {
         .map(str::to_ascii_lowercase)
 }
 
-/// Two subfolders may hold the same name. The number goes first so that the parts of a
-/// repeated RAR stay together.
 fn unique_names(files: &mut [RemoteFile]) {
     let mut seen = HashSet::new();
     for file in files {

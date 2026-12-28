@@ -1,7 +1,15 @@
+/* =============================================================================================
+ * Verified copy, on a folder that stands for the drive
+ * ---------------------------------------------------------------------------------------------
+ * Each test folder has `src/` and `usb/` and deletes itself. A failure at any step names the
+ * file, keeps what was finished and leaves no temporary files; a drive that goes away never
+ * makes the copy write to what replaces it. A file with other contents and the same size is
+ * only caught by `copy`, before it writes the rest.
+ * =========================================================================================== */
+
 use super::*;
 use std::os::unix::fs::symlink;
 
-/// Test folder with `src/` and `usb/` that deletes itself.
 struct Dir(PathBuf);
 
 impl Dir {
@@ -57,7 +65,6 @@ impl Dir {
         assert_eq!(self.parts(), 0);
     }
 
-    /// Temporary files left on the drive.
     fn parts(&self) -> usize {
         let (items, _) = scan(&self.path("usb"), Path::new("")).unwrap();
         items
@@ -126,7 +133,6 @@ fn never_overwrites() {
     let dir = Dir::new("different");
     fs::create_dir_all(dir.path("usb/Content/game/sub")).unwrap();
     dir.write("usb/Content/game/sub/b.bin", b"DATA");
-    // Same size: check misses it, copy catches it before writing the rest.
     assert_eq!(dir.problems(), "");
     let error = dir.copy(&mut |_| true).unwrap_err().to_string();
     assert!(error.contains("already exists and is different"), "{error}");
@@ -193,7 +199,6 @@ fn drive_gone_midway_never_writes_to_what_replaces_it() {
     let dir = Dir::new("disconnect");
     let (usb, away) = (dir.path("usb"), dir.path("usb-away"));
     let mut swapped = false;
-    // Another folder takes the mount point, and the original stops accepting files.
     let result = dir.copy(&mut |p| {
         if p.verifying && !swapped {
             fs::rename(&usb, &away).unwrap();
@@ -221,7 +226,6 @@ fn corruption_is_detected() {
     let left = dir.path("usb").join(part(a));
     let error = dir
         .copy(&mut |p| {
-            // The last block written of a.bin, before verifying.
             if !p.verifying && p.done == (BLOCK + 5) / 2 {
                 let mut data = fs::read(&left).unwrap();
                 data[0] ^= 1;
@@ -282,7 +286,6 @@ fn space_counts_whole_clusters() {
     let items = dir.items();
     let usb = dir.path("usb");
     let cluster = 32 << 10;
-    // a.bin takes BLOCK plus one cluster; b.bin, one; and the four folders, one each.
     let needed = BLOCK + 6 * cluster;
     let check = |free| check_with(&items, &usb, free, cluster).unwrap();
     assert_eq!(check(needed), [""; 0]);
@@ -299,8 +302,6 @@ fn many_small_files_are_copied_in_batches() {
     for i in 0..count {
         dir.write(&format!("src/sub/{i}"), i.to_string().as_bytes());
     }
-    // A failure while writing, verifying or in a later batch names the file, and leaves the
-    // finished batches and no temporary files.
     for mut left in [1, 3, 5].map(|half| BATCH_FILES * half / 2) {
         let error = dir.copy(&mut |_| {
             left -= 1;

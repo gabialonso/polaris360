@@ -1,4 +1,8 @@
-//! Runs the slow work on its own threads. The window only reads `Live` and the queue.
+/* =============================================================================================
+ * Engine
+ * ---------------------------------------------------------------------------------------------
+ * Runs the slow work on its own threads. The window only reads `Live` and the queue.
+ * =========================================================================================== */
 
 use crate::i18n::{self, t};
 use std::collections::{HashMap, HashSet};
@@ -15,42 +19,37 @@ use polaris_usb::Drive;
 
 use crate::{games::friendly, portal, table::Game};
 
+/* =============================================================================================
+ * What the window reads
+ * ---------------------------------------------------------------------------------------------
+ * Speeds, notices, drives, progress and covers just drawn. In a full cover the back and the
+ * spine come before the front.
+ * =========================================================================================== */
+
 const FULL_COVER: (u32, u32) = (900, 600);
-/// Where the front starts in a full cover: the back and the spine come first.
 const FRONT: u32 = 475;
 
 #[derive(Default)]
 pub struct Live {
-    /// Bytes downloaded and speed, by file.
     pub active: HashMap<i64, (u64, u64)>,
-    /// Links being looked up.
     pub looking_up: usize,
-    /// For the user, and whether it is bad news.
     pub notice: Option<(String, bool)>,
     pub drives: Vec<Drive>,
     pub found: HashMap<PathBuf, Found>,
-    /// Games already on the chosen drive.
     pub on_usb: HashSet<PathBuf>,
-    /// Where the chosen drive is mounted.
     pub chosen: Option<PathBuf>,
-    /// Free where the downloads go.
     pub disk_free: Option<u64>,
-    /// Progress from 0 to 1 and what is being done.
     pub copying: Option<(f32, String)>,
-    /// Goes up when what is on the drive may have changed.
     pub changes: usize,
-    /// Covers just drawn, by TitleID, for the window to take.
     pub covers: Vec<(String, Pictures)>,
 }
 
 pub struct Found {
     pub size: u64,
-    /// The console can run it.
     pub usable: bool,
 }
 
 type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
-/// A cover for the list, and as a case for the details.
 pub type Pictures = (Pixels, Pixels);
 
 type Shared = Arc<Mutex<Live>>;
@@ -100,13 +99,19 @@ impl Engine {
         say(&self.live, text, bad);
     }
 
-    /// Keeps the queue moving: whatever is pending is downloaded, extracted and converted.
+    /* =========================================================================================
+     * Downloads
+     * -----------------------------------------------------------------------------------------
+     * Whatever is pending is downloaded, extracted and converted; after a failure it does not
+     * try again right away. Links are looked up without blocking the window. A download is
+     * removed with the folder the queue made for it.
+     * ======================================================================================= */
+
     pub fn tick(&mut self) -> Result<()> {
         if let Some(thread) = self.download.take_if(|thread| thread.is_finished()) {
             self.live().active.clear();
             let result = thread.join();
             if let Err(err) = result.unwrap_or_else(|_| bail!("the download thread crashed")) {
-                // Trying again right away would fail the same way.
                 self.paused = true;
                 self.say(friendly(&format!("{err:#}")), true);
             }
@@ -138,7 +143,6 @@ impl Engine {
         self.stop.store(true, Ordering::Relaxed);
     }
 
-    /// Looks the links up without blocking the window, and queues what they hold.
     pub fn add_links(&mut self, text: &str) -> Result<()> {
         let links = links(text);
         if links.is_empty() {
@@ -187,7 +191,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Takes a download out of the list. Its folder is one the queue made for it.
     pub fn remove(&self, dir: &Path, delete: bool) -> Result<()> {
         let groups = self.queue.groups()?;
         let busy = groups.iter().any(|g| g.dir == dir && g.state == "working")
@@ -214,6 +217,12 @@ impl Engine {
         }
         Ok(())
     }
+
+    /* =========================================================================================
+     * USB drives
+     * -----------------------------------------------------------------------------------------
+     * The copy is announced before its thread starts, so that the window never sees it halfway.
+     * ======================================================================================= */
 
     pub fn copying(&self) -> bool {
         self.copy.as_ref().is_some_and(|copy| !copy.is_finished())
@@ -242,7 +251,6 @@ impl Engine {
         }
         self.cancel = Arc::default();
         let (live, cancel) = (self.live.clone(), self.cancel.clone());
-        // Before the thread starts, so that the window never sees it halfway.
         self.live().copying = Some((0.0, t("Preparing the copy").into()));
         self.copy = Some(thread::spawn(move || {
             let sizes = jobs
@@ -314,6 +322,12 @@ impl Engine {
         });
     }
 
+    /* =========================================================================================
+     * Folder, covers and closing
+     * -----------------------------------------------------------------------------------------
+     * Closing gives the work a moment to save its progress and stop its helpers.
+     * ======================================================================================= */
+
     pub fn choose_folder(&self) -> Result<()> {
         let (queue, live) = (self.queue.reopen()?, self.live.clone());
         thread::spawn(move || {
@@ -332,7 +346,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Asks for an image and makes the cover of a game with it, replacing the previous one.
     pub fn choose_cover(&self, title_id: u32) {
         let (dir, live) = (self.data_dir.clone(), self.live.clone());
         thread::spawn(move || match portal::pick(t("Cover image"), false) {
@@ -345,13 +358,11 @@ impl Engine {
         });
     }
 
-    /// Draws the covers these games have, away from the window. They arrive one by one.
     pub fn load_covers(&self, title_ids: Vec<u32>) {
         let (dir, live) = (self.data_dir.clone(), self.live.clone());
         thread::spawn(move || title_ids.iter().for_each(|&id| draw(&dir, id, &live)));
     }
 
-    /// Stops everything, giving it a moment to save its progress and close its helpers.
     pub fn close(&mut self) {
         self.pause();
         self.cancel_copy();
@@ -366,7 +377,13 @@ impl Engine {
     }
 }
 
-/// Watches the drives and measures the games, which is too slow for the window.
+/* =============================================================================================
+ * Watching the drives
+ * ---------------------------------------------------------------------------------------------
+ * Listing drives and measuring games is too slow for the window. The download folder may not
+ * exist until the first download.
+ * =========================================================================================== */
+
 fn watch(queue: &Queue, live: &Shared) {
     let mut seen = None;
     loop {
@@ -409,7 +426,6 @@ fn watch(queue: &Queue, live: &Shared) {
             seen = now;
         }
         let folder = queue.folder().unwrap_or_default();
-        // The folder may not exist until the first download.
         let disk_free = folder
             .ancestors()
             .find(|dir| dir.exists())
@@ -437,7 +453,12 @@ fn size(path: &Path) -> u64 {
     }
 }
 
-/// The links in a pasted text, which may be a whole message.
+/* =============================================================================================
+ * Links in a pasted text
+ * ---------------------------------------------------------------------------------------------
+ * It may be a whole message.
+ * =========================================================================================== */
+
 fn links(text: &str) -> Vec<String> {
     let mut links = Vec::new();
     for word in text.split(|c: char| c.is_whitespace() || "<>\"".contains(c)) {
@@ -457,6 +478,13 @@ fn links(text: &str) -> Vec<String> {
     }
     links
 }
+
+/* =============================================================================================
+ * Covers
+ * ---------------------------------------------------------------------------------------------
+ * A front goes on its side of a plain full cover. The details show it as a case seen from the
+ * side: the far edge is shorter and the near one shows its thickness.
+ * =========================================================================================== */
 
 fn cover_dir(data_dir: &Path, title_id: u32) -> PathBuf {
     data_dir.join(format!("covers/{title_id:08X}"))
@@ -479,7 +507,6 @@ fn make_cover(data_dir: &Path, title_id: u32, image: &Path) -> Result<()> {
     let mut bytes = fs::read(image)?;
     let front = image::load_from_memory(&bytes)?;
     if front.width() < front.height() {
-        // Only the front: it goes on its side of a plain full cover.
         let (width, height) = FULL_COVER;
         let mut full = image::RgbImage::from_pixel(width, height, image::Rgb([0x13, 0x17, 0x13]));
         let filter = image::imageops::FilterType::Lanczos3;
@@ -504,7 +531,6 @@ fn make_cover(data_dir: &Path, title_id: u32, image: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The front of a full cover: small for the list, and as a case seen from the side.
 fn pictures(cover: &Path) -> Option<Pictures> {
     let front = image::open(cover)
         .ok()?
@@ -519,7 +545,6 @@ fn pixels(image: &image::RgbaImage) -> Pixels {
     Pixels::clone_from_slice(image, image.width(), image.height())
 }
 
-/// The far edge of the front looks shorter, and the near one shows the thickness of the case.
 fn case(front: &image::RgbaImage) -> image::RgbaImage {
     const EDGE: u32 = 12;
     const DEPTH: f32 = 0.05;
@@ -567,7 +592,6 @@ mod tests {
             assert_eq!(cover.get_pixel(700, 300).0, color);
             assert_eq!(cover.get_pixel(100, 300).0, [0x13, 0x17, 0x13]);
         }
-        // Only the game with a cover gets a picture.
         let live = Shared::default();
         draw(&dir, 0xFFED_0001, &live);
         draw(&dir, 0xFFED_0002, &live);

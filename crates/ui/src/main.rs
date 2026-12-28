@@ -1,4 +1,9 @@
-// Without this, Windows opens a console behind the window.
+/* =============================================================================================
+ * Entry point
+ * ---------------------------------------------------------------------------------------------
+ * On Windows it has no console, which would open behind the window.
+ * =========================================================================================== */
+
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use slint::ComponentHandle;

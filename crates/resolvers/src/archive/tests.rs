@@ -1,6 +1,12 @@
+/* =============================================================================================
+ * Internet Archive
+ * ---------------------------------------------------------------------------------------------
+ * SYNTHETIC: built from https://archive.org/developers/md-read.html. Only the answer to an item
+ * that does not exist is real (2026-12-25).
+ * =========================================================================================== */
+
 use super::*;
 
-// SYNTHETIC: built from https://archive.org/developers/md-read.html, not a real response.
 const ITEM: &str = r#"{"files":[
 {"name":"Demo #1 (100%).iso","source":"original","format":"ISO Image","size":"2048","md5":"x","sha1":"DA39A3EE5E6B4B0D3255BFEF95601890AFD80709"},
 {"name":"disc 2/demo.iso","source":"original","format":"ISO Image","size":"10"},
@@ -44,7 +50,6 @@ fn item_gives_only_the_originals() {
     ] {
         assert_eq!(list_with(url, ITEM).unwrap(), expected, "{url}");
     }
-    // The stable link of each file gives that same file again.
     for file in expected {
         assert_eq!(list_with(&file.url, ITEM).unwrap(), [file]);
     }
@@ -67,7 +72,6 @@ fn file_requested_by_name() {
 #[test]
 fn clear_errors() {
     let url = "https://archive.org/details/item";
-    // {} is the real response to an item that does not exist (2026-12-25).
     for (json, expected) in [
         ("{}", "does not exist"),
         (r#"{"is_dark":true}"#, "removed"),

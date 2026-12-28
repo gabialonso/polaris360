@@ -1,10 +1,15 @@
+/* =============================================================================================
+ * Pixeldrain
+ * ---------------------------------------------------------------------------------------------
+ * Documentation: https://pixeldrain.com/api
+ * =========================================================================================== */
+
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use url::Url;
 
 use crate::{RemoteFile, fixed_name, hex, parse_json, size};
 
-// Documentation: https://pixeldrain.com/api
 const API: &str = "https://pixeldrain.com/api";
 
 pub(crate) fn list(link: &Url, fetch: &impl Fn(&str) -> Result<String>) -> Result<Vec<RemoteFile>> {

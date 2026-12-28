@@ -1,14 +1,19 @@
+/* =============================================================================================
+ * Finding drives, with made-up UDisks answers
+ * ---------------------------------------------------------------------------------------------
+ * Each case changes only what it needs of a FAT32 stick, such as a partition on top of a locked
+ * one.
+ * =========================================================================================== */
+
 use super::*;
 
 const DISK: &str = "/org/freedesktop/UDisks2/drives/Stick";
 
-/// One of the partitions of a disk; each case changes what it needs.
 struct Part {
     usage: &'static str,
     kind: &'static str,
     version: &'static str,
     mounts: &'static [&'static str],
-    /// The locked partition it is on, instead of being on the disk itself.
     inside: Option<usize>,
 }
 
@@ -162,7 +167,6 @@ fn system_disk_on_usb_is_never_listed() {
     assert!(hidden(&[FAT, luks(), root]));
     let inside = Some(1);
     assert!(hidden(&[FAT, luks(), Part { inside, ..lvm() }]));
-    // Another locked partition does not hide the games.
     assert_eq!(disk("usb", true, &[FAT, luks()]).len(), 2);
 }
 

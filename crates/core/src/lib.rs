@@ -1,3 +1,10 @@
+/* =============================================================================================
+ * Queue
+ * ---------------------------------------------------------------------------------------------
+ * A SQLite database with the files to download and what became of them. It joins the other
+ * crates: resolve, download, extract, detect and convert.
+ * =========================================================================================== */
+
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     env, fs, mem,
@@ -22,20 +29,31 @@ pub use copy::{cover_destination, destinations, is_on};
 pub use groups::{Game, Group, detect};
 pub use polaris_extract::{ExtractError, extract, free_space};
 
-/// Simultaneous downloads unless the `downloads` setting says otherwise.
+/* =============================================================================================
+ * Limits and schema
+ * ---------------------------------------------------------------------------------------------
+ * Without a connection the waits grow from 5 s to 1 min; they are counted in ticks. The
+ * fragment of a link holds one pasted by hand, so it does not tell files apart.
+ * =========================================================================================== */
+
 const DOWNLOADS: usize = 2;
 const TICK: Duration = Duration::from_millis(500);
-/// Failed status requests in a row before giving up on a live aria2.
 const MAX_SILENCE: u32 = 5;
-/// Waits, in ticks, between attempts while there is no connection: 5 s to 1 min.
 const PAUSES: [u32; 5] = [10, 30, 60, 120, 120];
 const SCHEMA_VERSION: i64 = 3;
 const CHANGED: &str = "the file changed on the server";
 const COLUMNS: &str = "id, link, name, size, sha256, sha1, version, dir, state, message";
-/// The fragment holds a link pasted by hand: it does not tell files apart.
 const LINK_KEY: &str = "substr(link, 1, instr(link || '#', '#') - 1)";
 
-/// A file in the queue.
+/* =============================================================================================
+ * Files
+ * ---------------------------------------------------------------------------------------------
+ * A file is pending, downloading, done or error. One that is on disk without its `.aria2`
+ * cannot be resumed or overwritten by aria2. With a partial file, the details of the server
+ * must match the ones it started with, or two versions would be mixed. Known limit: a server
+ * that gives neither a hash nor a version can change the file unnoticed.
+ * =========================================================================================== */
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {
     pub id: i64,
@@ -44,10 +62,8 @@ pub struct File {
     pub size: Option<u64>,
     pub sha256: Option<String>,
     pub sha1: Option<String>,
-    /// ETag or Last-Modified of the version being downloaded.
     pub version: Option<String>,
     pub dir: PathBuf,
-    /// pending, downloading, done or error.
     pub state: String,
     pub message: Option<String>,
 }
@@ -72,7 +88,6 @@ impl File {
         self.dir.join(&self.name)
     }
 
-    /// The file and its `.aria2`, if they exist.
     fn on_disk(&self) -> Vec<PathBuf> {
         [self.path(), self.dir.join(format!("{}.aria2", self.name))]
             .into_iter()
@@ -80,7 +95,6 @@ impl File {
             .collect()
     }
 
-    /// There is a file without its `.aria2`: aria2 neither resumes nor overwrites it.
     fn without_control(&self) -> bool {
         self.on_disk() == [self.path()]
     }
@@ -89,20 +103,15 @@ impl File {
         self.sha256.as_deref().or(self.sha1.as_deref())
     }
 
-    /// Bytes it will still take up on disk.
     fn missing(&self) -> u64 {
         let on_disk = fs::metadata(self.path()).map_or(0, |meta| allocated(&meta));
         self.size.unwrap_or(0).saturating_sub(on_disk)
     }
 
-    /// The link's host; the whole link if it has none.
     fn host(&self) -> &str {
         self.link.split('/').nth(2).unwrap_or(&self.link)
     }
 
-    /// Takes the details the server gives now. With a partial file on disk they must match the
-    /// ones it was started with: resuming would mix two versions.
-    // A server that gives neither a hash nor a version can still change the file unnoticed.
     fn update(&mut self, remote: RemoteFile) -> Result<()> {
         if self.on_disk().is_empty() {
             self.size = remote.size;
@@ -127,6 +136,12 @@ impl File {
     }
 }
 
+/* =============================================================================================
+ * Events and results
+ * ---------------------------------------------------------------------------------------------
+ * What the caller is told while the queue moves, and the summary at the end.
+ * =========================================================================================== */
+
 pub struct Active {
     pub file: File,
     pub status: Status,
@@ -139,18 +154,14 @@ pub enum Event<'a> {
     Progress(&'a [Active]),
     Done(&'a File),
     Failed(&'a File, &'a str),
-    /// No connection: the reason and how long until the next attempt.
     Offline(&'a str, Duration),
-    /// A group started a step or finished.
     Group(&'a Group),
-    /// A temporary folder left by an extraction that was killed.
     Leftover(&'a Path),
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Added {
     pub new: usize,
-    /// Failed, or deleted from disk: they are downloaded again.
     pub requeued: usize,
 }
 
@@ -159,9 +170,7 @@ pub struct Summary {
     pub done: usize,
     pub failed: usize,
     pub interrupted: bool,
-    /// Stopped for lack of connection: the rest is still pending.
     pub offline: bool,
-    /// Groups extracted and examined.
     pub ready: usize,
     pub groups_failed: usize,
     pub locked: usize,
@@ -178,7 +187,13 @@ impl Summary {
     }
 }
 
-/// Sets the flag even if the thread panics: the other one waits for it.
+/* =============================================================================================
+ * Network
+ * ---------------------------------------------------------------------------------------------
+ * What the loop needs from the network, behind a trait that the tests replace. The flag is set
+ * even if its thread panics, because the other one waits for it.
+ * =========================================================================================== */
+
 struct SetOnDrop<'a>(&'a AtomicBool);
 
 impl Drop for SetOnDrop<'_> {
@@ -187,7 +202,6 @@ impl Drop for SetOnDrop<'_> {
     }
 }
 
-/// Marks an error as a connection problem.
 #[derive(Debug)]
 struct Offline;
 
@@ -197,7 +211,6 @@ impl std::fmt::Display for Offline {
     }
 }
 
-/// What the loop needs from the network; tests replace it.
 trait Backend {
     fn direct(&self, link: &str) -> Result<RemoteFile>;
     fn add(&self, url: &str, dir: &Path, name: &str, hash: Option<&str>) -> Result<String>;
@@ -230,20 +243,31 @@ impl Backend for Aria2 {
     }
 }
 
-/// aria2 leaves holes in what it has not downloaded yet.
+/* =============================================================================================
+ * Space on disk
+ * ---------------------------------------------------------------------------------------------
+ * aria2 leaves holes on Linux in what it has not downloaded yet. NTFS sets aside everything
+ * before the last byte written.
+ * =========================================================================================== */
+
 #[cfg(unix)]
 fn allocated(meta: &fs::Metadata) -> u64 {
     std::os::unix::fs::MetadataExt::blocks(meta) * 512
 }
 
-/// NTFS sets aside the space before the last byte written, downloaded or not.
 #[cfg(windows)]
 fn allocated(meta: &fs::Metadata) -> u64 {
     meta.len()
 }
 
-/// `$XDG_DATA_HOME/polaris360`, by default `~/.local/share/polaris360` or, on Windows,
-/// `%LOCALAPPDATA%\polaris360`.
+/* =============================================================================================
+ * Folders and names
+ * ---------------------------------------------------------------------------------------------
+ * Names come from the network: each one becomes a single path component that the system
+ * accepts. The parts of a split archive share a name, including `.r99` followed by `.s00`, and
+ * `.z01` with its `.zip`.
+ * =========================================================================================== */
+
 pub fn data_dir() -> Result<PathBuf> {
     let base = match env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
         Some(dir) if dir.is_absolute() => dir,
@@ -257,7 +281,6 @@ pub fn data_dir() -> Result<PathBuf> {
     Ok(base.join("polaris360"))
 }
 
-/// A name from the network, usable as a single path component.
 fn safe_name(name: &str) -> String {
     let name = name.replace(|c: char| matches!(c, '/' | '\\') || c.is_control(), "_");
     match name.trim() {
@@ -267,7 +290,6 @@ fn safe_name(name: &str) -> String {
     }
 }
 
-/// The closest name that Windows accepts.
 fn windows_name(name: &str) -> String {
     let name = name.replace(['<', '>', ':', '"', '|', '?', '*'], "_");
     let name = name.trim_end_matches(['.', ' ']);
@@ -278,7 +300,6 @@ fn windows_name(name: &str) -> String {
     }
 }
 
-/// The name shared by the parts of a split archive; the whole name if it is not a part.
 fn group_name(name: &str) -> &str {
     let lower = name.to_ascii_lowercase();
     let base = if let Some(stem) = lower.strip_suffix(".rar") {
@@ -289,7 +310,6 @@ fn group_name(name: &str) -> &str {
     } else {
         match lower.rsplit_once('.') {
             Some((base, "zip")) => base,
-            // .s00 comes after .r99; .z01 goes with its .zip.
             Some((base, ext))
                 if matches!(
                     ext.as_bytes(),
@@ -301,7 +321,6 @@ fn group_name(name: &str) -> &str {
             _ => &lower,
         }
     };
-    // ASCII lowercasing does not change the length in bytes.
     if base.is_empty() {
         name
     } else {
@@ -309,20 +328,25 @@ fn group_name(name: &str) -> &str {
     }
 }
 
+/* =============================================================================================
+ * The queue
+ * ---------------------------------------------------------------------------------------------
+ * Its folder is private, because links may carry passwords; on Windows `%LOCALAPPDATA%` already
+ * is. Typed passwords stay in memory. The lock is released explicitly: a program being started
+ * may still hold a copy of the file.
+ * =========================================================================================== */
+
 pub struct Queue {
     db: Connection,
     data_dir: PathBuf,
-    /// Passwords typed for a group, never written to disk.
     passwords: Arc<Mutex<HashMap<PathBuf, String>>>,
 }
 
-/// The queue holds links, which may carry passwords.
 #[cfg(unix)]
 fn keep_private(dir: &Path) -> std::io::Result<()> {
     fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))
 }
 
-/// `%LOCALAPPDATA%` already belongs to the user alone.
 #[cfg(windows)]
 fn keep_private(_: &Path) -> std::io::Result<()> {
     Ok(())
@@ -331,7 +355,6 @@ fn keep_private(_: &Path) -> std::io::Result<()> {
 struct Lock(fs::File);
 
 impl Drop for Lock {
-    /// Closing is not enough: a program being started may still hold a copy of the file.
     fn drop(&mut self) {
         let _ = self.0.unlock();
     }
@@ -353,7 +376,6 @@ impl Queue {
         })
     }
 
-    /// Another connection to the same queue, for another thread.
     pub fn reopen(&self) -> Result<Self> {
         Ok(Self {
             passwords: self.passwords.clone(),
@@ -377,7 +399,6 @@ impl Queue {
         Ok(())
     }
 
-    /// Where new downloads go: the `folder` setting, or a folder next to the queue.
     pub fn folder(&self) -> Result<PathBuf> {
         let chosen = self.setting("folder")?.map(PathBuf::from);
         Ok(chosen.unwrap_or_else(|| self.data_dir.join("downloads")))
@@ -388,7 +409,14 @@ impl Queue {
         Ok(chosen.unwrap_or(DOWNLOADS).clamp(1, 5))
     }
 
-    /// Adds the files of a link.
+    /* =========================================================================================
+     * Adding, retrying and removing
+     * -----------------------------------------------------------------------------------------
+     * A known link is not repeated; one that failed or whose file is gone is queued again.
+     * Removing forgets a group and leaves its files on disk. Failed downloads that cannot be
+     * resumed are deleted before a retry.
+     * ======================================================================================= */
+
     pub fn add(&mut self, files: &[RemoteFile], dir: Option<&Path>) -> Result<Added> {
         let dir = match dir {
             Some(dir) => std::path::absolute(dir)?,
@@ -398,7 +426,6 @@ impl Queue {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut added = Added::default();
-        // By lowercase name: the parts of an archive may differ in case.
         let mut groups = BTreeMap::<String, BTreeMap<String, &RemoteFile>>::new();
         for file in files {
             let known = tx
@@ -472,7 +499,6 @@ impl Queue {
         Ok(files)
     }
 
-    /// Puts the ones that failed back in the queue.
     pub fn retry_failed(&self) -> Result<usize> {
         let mut count = 0;
         for table in ["files", "groups"] {
@@ -486,7 +512,6 @@ impl Queue {
         Ok(count)
     }
 
-    /// Forgets a group and its files, which stay on disk. A download in progress is cancelled.
     pub fn remove(&self, dir: &Path) -> Result<()> {
         let dir = dir.to_string_lossy();
         let tx = self.db.unchecked_transaction()?;
@@ -496,7 +521,6 @@ impl Queue {
         Ok(())
     }
 
-    /// Deletes failed downloads that cannot be resumed, so that a retry starts them over.
     pub fn discard_broken(&self) -> Result<()> {
         for file in self.select("WHERE state = 'error'")? {
             let hopeless = [CHANGED, "does not support resuming"];
@@ -511,7 +535,14 @@ impl Queue {
         Ok(())
     }
 
-    /// Two processes working on the same files would break them.
+    /* =========================================================================================
+     * Downloading
+     * -----------------------------------------------------------------------------------------
+     * One process at a time. Extraction takes minutes, so it runs on another thread with its
+     * own connection, while more files may be added. aria2 is closed before looking at what is
+     * left on disk.
+     * ======================================================================================= */
+
     fn lock(&self) -> Result<Lock> {
         let lock = fs::File::create(self.data_dir.join("queue.lock"))?;
         match lock.try_lock() {
@@ -523,7 +554,6 @@ impl Queue {
         }
     }
 
-    /// Downloads and processes what is pending until it is finished or `stop` becomes true.
     pub fn download(&self, stop: &AtomicBool, mut on_event: impl FnMut(Event)) -> Result<Summary> {
         let _lock = self.lock()?;
         self.recover()?;
@@ -540,7 +570,6 @@ impl Queue {
         let other = self.reopen()?;
         let mut groups = Summary::default();
         let mut summary = thread::scope(|scope| {
-            // Extracting takes minutes: it goes on its own thread, with its own connection.
             let downloaded = &downloaded;
             let worker = scope.spawn(move || {
                 other.process_groups(downloaded, stop, &mut |group| {
@@ -569,7 +598,6 @@ impl Queue {
                 }
                 let go_on = || !stop.load(Ordering::Relaxed) && !worker.is_finished();
                 let pending = || Ok::<_, anyhow::Error>(self.next(&HashSet::new())?.is_some());
-                // More files may be added while a game is being extracted.
                 while go_on() && !total.offline && !pending()? && self.has_groups_left()? {
                     show(None);
                     thread::sleep(Duration::from_millis(100));
@@ -604,7 +632,6 @@ impl Queue {
         }
         let aria2 = Aria2::start(self.max_downloads()? as u32)?;
         let result = self.run(&aria2, TICK, stop, on_event);
-        // Close aria2 first, so that what is left on disk is final.
         drop(aria2);
         let finished = self.recover()?;
         let mut summary = result?;
@@ -622,12 +649,19 @@ impl Queue {
         let mut summary = Summary::default();
         let result = self.run_loop(backend, tick, stop, &mut on_event, &mut summary);
         summary.interrupted = stop.load(Ordering::Relaxed);
-        // When stopping, aria2 may exit first and no longer respond.
         if !summary.interrupted {
             result.map_err(|err| anyhow!("{err:#}. To resume: polaris resume"))?;
         }
         Ok(summary)
     }
+
+    /* =========================================================================================
+     * Download loop
+     * -----------------------------------------------------------------------------------------
+     * Hosts that do not answer wait until the others are finished. A link may have expired, so
+     * on any failure it is resolved again, only once. A server that announces another size is
+     * sending something else. When stopping, aria2 may exit first and no longer respond.
+     * ======================================================================================= */
 
     fn run_loop(
         &self,
@@ -640,7 +674,6 @@ impl Queue {
         let max_downloads = self.max_downloads()?;
         let mut active = Vec::<Active>::new();
         let mut silence = 0;
-        // Hosts that did not answer: their files wait until the others are finished.
         let mut unreachable = HashSet::new();
         let mut reason = String::new();
         let mut pauses = PAUSES.iter();
@@ -663,7 +696,6 @@ impl Queue {
                 let mut retry = !item.retried;
                 let error = match &item.status.state {
                     State::Waiting | State::Active => match item.file.size {
-                        // The server is sending something else.
                         Some(size) if item.status.total > 0 && item.status.total != size => {
                             backend.remove(&item.gid)?;
                             retry = false;
@@ -695,7 +727,6 @@ impl Queue {
                     }
                     State::Error(message) => message.clone(),
                 };
-                // The link may have expired: on any failure it is resolved again, only once.
                 let error = if !retry || item.file.without_control() {
                     error
                 } else {
@@ -709,7 +740,6 @@ impl Queue {
                         Err(err) => format!("{error}; on retry: {err:#}"),
                     }
                 };
-                // Ctrl+C also interrupts helper processes: that is not the file's fault.
                 if stop.load(Ordering::Relaxed) {
                     return Ok(());
                 }
@@ -765,7 +795,6 @@ impl Queue {
                 if stop.load(Ordering::Relaxed) {
                     return Ok(());
                 }
-                // Nothing is active, but it lets the caller show what the groups are doing.
                 on_event(Event::Progress(&active));
                 thread::sleep(tick);
             }
@@ -799,19 +828,24 @@ impl Queue {
         Ok(())
     }
 
-    /// Whether `download` has something to do.
+    /* =========================================================================================
+     * State of each file
+     * -----------------------------------------------------------------------------------------
+     * After an interruption, what was left halfway goes back to the queue unless it was
+     * complete. Without a hash aria2 rejects a finished file, so its size on disk is checked,
+     * which also rules out files with gaps.
+     * ======================================================================================= */
+
     pub fn has_work(&self) -> Result<bool> {
         let query = "SELECT EXISTS (SELECT 1 FROM files WHERE state IN ('pending', 'downloading'))";
         Ok(self.db.query_row(query, [], |row| row.get(0))? || self.has_groups_left()?)
     }
 
-    /// False once it is removed from the queue.
     fn is_queued(&self, file: &File) -> Result<bool> {
         let query = "SELECT EXISTS (SELECT 1 FROM files WHERE id = ?1)";
         Ok(self.db.query_row(query, [file.id], |row| row.get(0))?)
     }
 
-    /// The first pending file whose host is not in `skip`.
     fn next(&self, skip: &HashSet<String>) -> Result<Option<File>> {
         let files = self.select("WHERE state = 'pending'")?;
         Ok(files.into_iter().find(|file| !skip.contains(file.host())))
@@ -825,13 +859,9 @@ impl Queue {
         Ok(())
     }
 
-    /// Puts what was left half done back in the queue, unless it was already complete.
-    /// Returns how many were complete.
     fn recover(&self) -> Result<usize> {
         let mut done = 0;
         for file in self.select("WHERE state = 'downloading'")? {
-            // Without a hash, aria2 rejects a finished file. With one, it is verified on resume.
-            // `missing` rules out files with the final length but with gaps.
             let finished = file.hash().is_none()
                 && file.size.is_some()
                 && file.without_control()
@@ -866,6 +896,14 @@ impl Queue {
     }
 }
 
+/* =============================================================================================
+ * Tables and folders of the groups
+ * ---------------------------------------------------------------------------------------------
+ * Another process may have created the tables in the meantime. A group joins the parts already
+ * in the queue and never uses a folder that Polaris did not create. An expired link may answer
+ * with a web page, so the size is checked at the end.
+ * =========================================================================================== */
+
 fn create_tables(db: &mut Connection) -> Result<()> {
     let version =
         |db: &Connection| db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0));
@@ -873,7 +911,6 @@ fn create_tables(db: &mut Connection) -> Result<()> {
         return Ok(());
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    // Another process may have created them in the meantime.
     let found = version(&tx)?;
     if found == SCHEMA_VERSION {
         return Ok(());
@@ -883,7 +920,6 @@ fn create_tables(db: &mut Connection) -> Result<()> {
         "the queue was made by a newer version of Polaris"
     );
     if found == 2 {
-        // The steps a group may be at are part of the table.
         tx.execute_batch("ALTER TABLE groups RENAME TO old_groups")?;
     }
     if found < 1 {
@@ -936,15 +972,12 @@ fn create_tables(db: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-/// Its files changed: it has to be extracted and examined again.
 fn forget_group(db: &Connection, dir: &str) -> Result<()> {
     db.execute("DELETE FROM games WHERE dir = ?1", [dir])?;
     db.execute("DELETE FROM groups WHERE dir = ?1", [dir])?;
     Ok(())
 }
 
-/// Subfolder for a group: it joins the parts already in the queue, without touching files of the
-/// same name or folders that Polaris did not create.
 fn free_dir(
     db: &Connection,
     parent: &Path,
@@ -965,7 +998,6 @@ fn free_dir(
         let used: Vec<_> = queued
             .iter()
             .filter(|(used, _)| {
-                // Only the folder's own name ignores case.
                 let used = Path::new(used);
                 let lower = |path: &Path| path.file_name().map(|name| name.to_ascii_lowercase());
                 used.parent() == path.parent() && lower(used) == lower(&path)
@@ -989,7 +1021,6 @@ fn free_dir(
     unreachable!()
 }
 
-/// An expired link may answer with a web page instead of the file.
 fn check_size(file: &File) -> Result<()> {
     let real = fs::metadata(file.path())
         .context("aria2 finished but the file is missing")?

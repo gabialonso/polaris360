@@ -1,4 +1,8 @@
-//! The real program, with aria2c and a local server.
+/* =============================================================================================
+ * The real program, with aria2c and a local server
+ * ---------------------------------------------------------------------------------------------
+ * The server answers any path, with ranges and a delay per 16 KiB.
+ * =========================================================================================== */
 
 use std::{
     fs,
@@ -43,7 +47,6 @@ impl Drop for Dir {
     }
 }
 
-/// Serves `body` at any path, with ranges and `delay` milliseconds per 16 KiB.
 fn server(body: Vec<u8>, delay: Arc<AtomicU64>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -103,7 +106,13 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// `polaris_xbox::detect` recognizes it as a content package.
+/* =============================================================================================
+ * A whole download
+ * ---------------------------------------------------------------------------------------------
+ * A packed content package that `polaris_xbox::detect` recognizes goes from the link to the
+ * list of games.
+ * =========================================================================================== */
+
 fn package() -> Vec<u8> {
     let mut data = vec![0; 0x1800];
     data[..4].copy_from_slice(b"LIVE");
@@ -114,7 +123,6 @@ fn package() -> Vec<u8> {
     data
 }
 
-/// A server with a packed content package at `/map.zip`.
 fn serve_map(dir: &Dir) -> String {
     let source = dir.0.join("map");
     let archive = dir.0.join("map.zip");
@@ -160,7 +168,13 @@ fn a_closed_pipe_does_not_panic() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
-/// Windows has no way to send Ctrl+C to a single program.
+/* =============================================================================================
+ * Ctrl+C
+ * ---------------------------------------------------------------------------------------------
+ * Only on Linux: Windows has no way to send it to a single program. A fake 7-Zip that never
+ * ends stands for a long extraction.
+ * =========================================================================================== */
+
 #[cfg(unix)]
 mod ctrl_c {
     use std::{os::unix::fs::PermissionsExt, process::Child, time::Instant};
@@ -226,7 +240,6 @@ mod ctrl_c {
         let dir = Dir::new("extract");
         let url = serve_map(&dir);
 
-        // A 7-Zip that never finishes extracting.
         let bin = dir.0.join("bin");
         let started = dir.0.join("pid");
         fs::create_dir(&bin).unwrap();

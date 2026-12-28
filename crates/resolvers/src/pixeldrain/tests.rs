@@ -1,6 +1,12 @@
+/* =============================================================================================
+ * Pixeldrain
+ * ---------------------------------------------------------------------------------------------
+ * SYNTHETIC: built from https://pixeldrain.com/api. Only the answer to an id that does not
+ * exist is real (2026-12-25).
+ * =========================================================================================== */
+
 use super::*;
 
-// SYNTHETIC: built from https://pixeldrain.com/api, not real responses.
 const INFO: &str = r#"{"success":true,"id":"a_B-12","name":"Test.rar","size":123456,"hash_sha256":"E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855","availability":"","availability_message":""}"#;
 const LIST: &str = r#"{"success":true,"id":"L8","files":[{"detail_href":"/file/a_1/info","id":"a_1","name":"1.rar","size":1},{"detail_href":"/file/b_2/info","id":"b_2","name":"2.rar","size":2}]}"#;
 
@@ -65,7 +71,6 @@ fn captcha_or_limit_is_a_clear_error() {
 
 #[test]
 fn rejects_errors_and_invalid_links() {
-    // Real API response to an id that does not exist (2026-12-25).
     let unknown = r#"{"success":false,"value":"not_found","message":"The entity you requested could not be found"}"#;
     let empty = r#"{"success":true,"files":[]}"#;
     for response in [unknown, empty, "<html>", "{}"] {

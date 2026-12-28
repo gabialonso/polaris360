@@ -1,3 +1,12 @@
+/* =============================================================================================
+ * MediaFire
+ * ---------------------------------------------------------------------------------------------
+ * The stable link is the page of each file. A direct link pasted by hand is kept in its
+ * fragment, never sent to the server and used only if the page was read and has none. Known
+ * limit: the button is found by its text; use an HTML parser if the page changes. The API pages
+ * files and folders separately.
+ * =========================================================================================== */
+
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use url::Url;
@@ -15,8 +24,6 @@ enum Link {
     Folder(String),
 }
 
-/// `url` is the page of each file, which does not expire. A pasted direct link is kept in the
-/// page's fragment as a fallback for `direct`.
 pub(crate) fn list(link: &str, fetch: &impl Fn(&str) -> Result<String>) -> Result<Vec<RemoteFile>> {
     match parse_link(link)? {
         Link::File { key, direct } => {
@@ -30,7 +37,6 @@ pub(crate) fn list(link: &str, fetch: &impl Fn(&str) -> Result<String>) -> Resul
     }
 }
 
-/// The pasted link is used only if the page was read and has none.
 pub(crate) fn direct(link: &str, fetch: &impl Fn(&str) -> Result<String>) -> Result<RemoteFile> {
     let Link::File { key, direct } = parse_link(link)? else {
         bail!("the link is a folder, not a file");
@@ -63,7 +69,6 @@ fn parse_link(link: &str) -> Result<Link> {
     let path: Vec<_> = url.path_segments().into_iter().flatten().collect();
     match (host, path.as_slice()) {
         ("mediafire.com" | "www.mediafire.com", ["file", key, ..]) => {
-            // The fragment holds the pasted link: it is never sent to the server.
             let direct = url
                 .fragment()
                 .and_then(|pasted| match parse_link(pasted).ok()? {
@@ -100,9 +105,7 @@ fn valid_key(key: &str) -> Result<String> {
     Ok(key.to_owned())
 }
 
-/// Takes the direct link out of the download page's HTML.
 fn parse_file_page(html: &str) -> Result<String> {
-    // shortcut: finds the button by text, use an HTML parser if MediaFire changes the markup.
     html.split("<a ")
         .skip(1)
         .filter_map(|rest| rest.split('>').next())
@@ -161,7 +164,6 @@ fn list_folder(root: String, fetch: &impl Fn(&str) -> Result<String>) -> Result<
     Ok(files)
 }
 
-/// `kind` is `files` or `folders`: the API pages them separately.
 fn folder_content(
     key: &str,
     kind: &str,

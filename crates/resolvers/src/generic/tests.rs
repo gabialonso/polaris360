@@ -1,3 +1,9 @@
+/* =============================================================================================
+ * Direct links, with a local server
+ * ---------------------------------------------------------------------------------------------
+ * It answers each connection with the next response and returns the requests.
+ * =========================================================================================== */
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread;
@@ -27,7 +33,6 @@ fn name_from_content_disposition() {
     }
 }
 
-/// Local server that answers each connection with the next response and returns the requests.
 fn serve(responses: &'static [&'static str]) -> (String, thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

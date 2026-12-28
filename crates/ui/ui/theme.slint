@@ -1,3 +1,11 @@
+/* =============================================================================================
+ * Theme
+ * ---------------------------------------------------------------------------------------------
+ * Colours and sizes from docs/design.md: dark, with a lime accent. Edges, faint icons and the
+ * used space have a contrast of at least 3:1 with what is beside them. Reduced motion is set
+ * once at startup from the system.
+ * =========================================================================================== */
+
 import "../../../assets/fonts/selawik/selawk.ttf";
 import "../../../assets/fonts/selawik/selawkl.ttf";
 import "../../../assets/fonts/selawik/selawksl.ttf";
@@ -5,10 +13,8 @@ import "../../../assets/fonts/selawik/selawksb.ttf";
 import "../../../assets/fonts/selawik/selawkb.ttf";
 
 export global Theme {
-    // Set once at startup from the system preference.
     in property <bool> reduce-motion;
 
-    // Design.md colours: dark by default, lime accent #b9ec2c.
     out property <color> window: #131713;
     out property <color> bar: #161a17;
     out property <color> panel: #1c211d;
@@ -17,7 +23,6 @@ export global Theme {
     out property <color> line: #2c342e;
     out property <color> row-line: #232a24;
     out property <color> field: #101410;
-    // Edges of fields and boxes, and faint icons: 3:1 on every surface.
     out property <color> box: #6b7a66;
     out property <color> text-3: #8b9884;
     out property <color> error-line: #6b3329;
@@ -30,7 +35,6 @@ export global Theme {
     out property <color> ticked: #1a2214;
     out property <color> current: #23301a;
     out property <color> done: #6f9a1c;
-    // 3:1 with both the free part and the accent beside it.
     out property <color> used: #707f6b;
     out property <color> track: #2c342e;
     out property <color> error: #ff8a75;

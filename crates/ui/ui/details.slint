@@ -2,6 +2,13 @@ import { Theme, Icons } from "theme.slint";
 import { Label, Icon, Panel, Button, Bar, Scroller } from "widgets.slint";
 import { Tone, Mark, MarkIcon } from "table.slint";
 
+/* =============================================================================================
+ * Types shared with Rust
+ * ---------------------------------------------------------------------------------------------
+ * The step goes from 0 to 5, or is -1 outside the queue. The message has the own words of the
+ * engine when something fails.
+ * =========================================================================================== */
+
 export struct Fact { label: string, value: string }
 
 export struct Detail {
@@ -10,16 +17,19 @@ export struct Detail {
     tone: Tone,
     mark: Mark,
     progress: float,
-    // Position in the six steps, or -1 outside the queue.
     step: int,
     facts: [Fact],
-    // The engine's own words when something fails.
     message: string,
 }
 
+/* =============================================================================================
+ * Panel
+ * ---------------------------------------------------------------------------------------------
+ * Two slots let a new case fade in over the old one. In a low window the facts come first.
+ * =========================================================================================== */
+
 export component Details inherits Panel {
     in property <Detail> detail;
-    // Two slots, so a new case can fade in over the old one.
     in property <image> case-a;
     in property <image> case-b;
     in property <bool> show-b;
@@ -29,26 +39,50 @@ export component Details inherits Panel {
     callback open;
     callback close;
 
-    property <[string]> steps: [@tr("Link"), @tr("Download"), @tr("Extract"), @tr("Detect"), @tr("Convert"), @tr("Done")];
+    property <[string]> steps: [
+        @tr("Link"),
+        @tr("Download"),
+        @tr("Extract"),
+        @tr("Detect"),
+        @tr("Convert"),
+        @tr("Done")
+    ];
 
     accessible-role: groupbox;
     accessible-label: @tr("Details of ") + detail.name;
-    TouchArea {}
+
+    TouchArea { }
+
     VerticalLayout {
         padding: 20px;
         spacing: 10px;
+
         Rectangle {
             vertical-stretch: 100;
             min-height: 0px;
             preferred-height: 0px;
-            // In a low window the facts come first.
             visible: self.height >= 60px;
             max-height: 440px;
             if (root.show-b ? root.case-b : root.case-a).width == 0: VerticalLayout {
                 alignment: center;
                 spacing: 8px;
-                HorizontalLayout { alignment: center; Icon { width: 56px; height: 56px; source: Icons.case; tint: Theme.box; } }
-                Label { text: @tr("No cover"); color: Theme.text-2; horizontal-alignment: center; }
+
+                HorizontalLayout {
+                    alignment: center;
+
+                    Icon {
+                        width: 56px;
+                        height: 56px;
+                        source: Icons.case;
+                        tint: Theme.box;
+                    }
+                }
+
+                Label {
+                    text: @tr("No cover");
+                    color: Theme.text-2;
+                    horizontal-alignment: center;
+                }
             }
             for case[i] in [root.case-a, root.case-b]: Image {
                 y: 0;
@@ -61,22 +95,47 @@ export component Details inherits Panel {
                 animate opacity { duration: Theme.case; }
             }
         }
-        Label { text: root.detail.name; font-size: Theme.title; font-weight: 600; }
+
+        Label {
+            text: root.detail.name;
+            font-size: Theme.title;
+            font-weight: 600;
+        }
+
         HorizontalLayout {
             spacing: 8px;
-            VerticalLayout { alignment: center; MarkIcon { mark: root.detail.mark; tone: root.detail.tone; } }
+
+            VerticalLayout {
+                alignment: center;
+
+                MarkIcon {
+                    mark: root.detail.mark;
+                    tone: root.detail.tone;
+                }
+            }
+
             Label {
                 text: root.detail.status;
                 horizontal-stretch: 1;
                 color: root.detail.tone == Tone.bad ? Theme.error : root.detail.tone == Tone.good ? Theme.accent : Theme.text-2;
                 font-weight: root.detail.tone == Tone.plain ? 400 : 600;
             }
-            if root.detail.progress >= 0: Label { text: round(root.detail.progress * 100) + "%"; font-weight: 600; color: Theme.accent; }
+
+            if root.detail.progress >= 0: Label {
+                text: round(root.detail.progress * 100) + "%";
+                font-weight: 600;
+                color: Theme.accent;
+            }
         }
-        if root.detail.progress >= 0: Bar { value: root.detail.progress; height: 10px; }
+
+        if root.detail.progress >= 0: Bar {
+            value: root.detail.progress;
+            height: 10px;
+        }
         if root.detail.step >= 0: VerticalLayout {
             vertical-stretch: 0;
             spacing: 5px;
+
             HorizontalLayout {
                 spacing: 4px;
                 for step[i] in root.steps: Rectangle {
@@ -85,29 +144,75 @@ export component Details inherits Panel {
                     background: i < root.detail.step ? Theme.done : i > root.detail.step ? Theme.track : root.detail.tone == Tone.bad ? Theme.error-fill : Theme.accent;
                 }
             }
-            Label { text: @tr("Step ") + (root.detail.step + 1) + @tr(" of 6: ") + root.steps[root.detail.step]; font-size: Theme.small; color: Theme.text-2; }
+
+            Label {
+                text: @tr("Step ") + (root.detail.step + 1) + @tr(" of 6: ") + root.steps[root.detail.step];
+                font-size: Theme.small;
+                color: Theme.text-2;
+            }
         }
         Scroller {
             vertical-stretch: 1000;
             min-height: 60px;
             preferred-height: facts.preferred-height;
             max-height: facts.preferred-height;
+
             facts := VerticalLayout {
                 spacing: 10px;
-                if root.detail.message != "": Text { text: root.detail.message; font-size: Theme.small; color: Theme.text-2; wrap: word-wrap; }
+                if root.detail.message != "": Text {
+                    text: root.detail.message;
+                    font-size: Theme.small;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
                 for fact in root.detail.facts: HorizontalLayout {
-                    Label { text: fact.label; color: Theme.text-2; }
-                    Label { text: fact.value; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; }
+                    Label {
+                        text: fact.label;
+                        color: Theme.text-2;
+                    }
+
+                    Label {
+                        text: fact.value;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        horizontal-stretch: 1;
+                    }
                 }
             }
         }
-        Rectangle { vertical-stretch: 1; }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
         HorizontalLayout {
             padding-top: 6px;
             spacing: 10px;
-            Button { label: root.action; icon: Icons.covers; size: Theme.note; horizontal-stretch: 1; clicked => { root.act(); } }
-            Button { label: @tr("Folder"); tip: @tr("Open the game folder"); icon: Icons.folder; size: Theme.note; horizontal-stretch: 1; clicked => { root.open(); } }
-            if root.closable: Button { label: @tr("Close"); bare: true; tip: @tr("Close  Esc"); icon: Icons.close; clicked => { root.close(); } }
+
+            Button {
+                label: root.action;
+                icon: Icons.covers;
+                size: Theme.note;
+                horizontal-stretch: 1;
+                clicked => { root.act(); }
+            }
+
+            Button {
+                label: @tr("Folder");
+                tip: @tr("Open the game folder");
+                icon: Icons.folder;
+                size: Theme.note;
+                horizontal-stretch: 1;
+                clicked => { root.open(); }
+            }
+
+            if root.closable: Button {
+                label: @tr("Close");
+                bare: true;
+                tip: @tr("Close  Esc");
+                icon: Icons.close;
+                clicked => { root.close(); }
+            }
         }
     }
 }

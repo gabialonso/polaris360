@@ -1,4 +1,9 @@
-//! What happens after a group of files is downloaded: extract it and see which games it holds.
+/* =============================================================================================
+ * Groups
+ * ---------------------------------------------------------------------------------------------
+ * What happens once the files of a folder are downloaded: extract them, see which games they
+ * hold and convert the ISO images.
+ * =========================================================================================== */
 
 use std::{
     fs,
@@ -18,8 +23,14 @@ use rusqlite::params;
 
 use crate::{Event, Queue, Summary};
 
+/* =============================================================================================
+ * Games and groups
+ * ---------------------------------------------------------------------------------------------
+ * A group goes through the steps extract, detect and convert, and is pending, working, done,
+ * error or password needed. A GOD header without its `.data` folder is listed as incomplete.
+ * =========================================================================================== */
+
 const NEEDS_PASSWORD: &str = "password needed";
-/// Folder of a conversion in progress.
 const CONVERTING: &str = ".polaris-convert";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +49,6 @@ impl From<Detected> for Game {
             (Kind::XexFolder, _) => "XEX folder".into(),
             (Kind::XbeFolder, _) => "XBE folder (original Xbox)".into(),
             (Kind::God, _) => "GOD".into(),
-            // Its header without the .data folder.
             (Kind::Stfs, Some(0x7000)) => "incomplete GOD".into(),
             (Kind::Stfs, content) => format!("STFS, content type {:08X}", content.unwrap_or(0)),
         };
@@ -52,22 +62,17 @@ impl From<Detected> for Game {
     }
 }
 
-/// The files of a folder of the queue, once downloaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub dir: PathBuf,
-    /// Name, inside `dir`, of the folder it is extracted to.
     output: String,
-    /// extract, detect or convert.
     pub step: String,
-    /// pending, working, done, error or password needed.
     pub state: String,
     pub message: Option<String>,
     pub games: Vec<Game>,
 }
 
 impl Group {
-    /// A group that is not in any queue, to try out what shows it.
     pub fn sample(dir: &str, step: &str, state: &str) -> Self {
         Self {
             dir: dir.into(),
@@ -85,7 +90,14 @@ impl Group {
     }
 }
 
-/// Whether `path` is inside one of the folders `convert` makes.
+/* =============================================================================================
+ * Folders and archives
+ * ---------------------------------------------------------------------------------------------
+ * Paths are stored byte by byte, because on Linux they may not be text. An extracted folder
+ * that exists is complete, since it only gets its name at the end. Archives inside the folder
+ * of a game belong to the game and are left alone.
+ * =========================================================================================== */
+
 fn converted(group: &Group, path: &Path) -> bool {
     let inside = path.strip_prefix(&group.dir).ok();
     let folder = inside.and_then(|path| path.iter().next()?.to_str());
@@ -97,7 +109,6 @@ fn converted(group: &Group, path: &Path) -> bool {
     })
 }
 
-/// The games in a folder.
 pub fn detect(dir: &Path) -> Result<Vec<Game>> {
     Ok(polaris_xbox::detect(dir)?
         .into_iter()
@@ -105,7 +116,6 @@ pub fn detect(dir: &Path) -> Result<Vec<Game>> {
         .collect())
 }
 
-/// A path as `save` stores it: byte by byte, since on Linux it may not be text.
 fn path_from(bytes: Vec<u8>) -> PathBuf {
     #[cfg(unix)]
     let path = <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes);
@@ -114,8 +124,6 @@ fn path_from(bytes: Vec<u8>) -> PathBuf {
     path.into()
 }
 
-/// Extracts every archive to its own folder: `base`, `base-2`... The ones that exist are already
-/// complete, because `extract` only creates them at the end.
 fn extract_all(
     archives: &[PathBuf],
     base: &Path,
@@ -140,7 +148,6 @@ fn extract_all(
     Ok(folders)
 }
 
-/// Archives inside `dir`, except in the folders of already extracted games: there they are theirs.
 fn inner_archives(dir: &Path) -> Result<Vec<PathBuf>> {
     let games: Vec<_> = polaris_xbox::detect(dir)?
         .into_iter()
@@ -204,7 +211,6 @@ impl Queue {
         Ok(groups)
     }
 
-    /// The group waiting for a password with that name or path.
     pub fn locked(&self, name: &str) -> Result<Group> {
         let mut found: Vec<_> = self
             .groups()?
@@ -226,7 +232,14 @@ impl Queue {
         }
     }
 
-    /// Tries again a group that needs a password, which is not stored anywhere.
+    /* =========================================================================================
+     * Processing
+     * -----------------------------------------------------------------------------------------
+     * One group at a time, as they finish downloading. Passwords are never stored. The files of
+     * an earlier download are neither reused nor touched, and Ctrl+C is not counted as a
+     * failure of the group.
+     * ======================================================================================= */
+
     pub fn unlock(
         &self,
         group: Group,
@@ -244,7 +257,6 @@ impl Queue {
         Ok(summary)
     }
 
-    /// Processes the groups as they finish downloading, one at a time.
     pub(crate) fn process_groups(
         &self,
         downloaded: &AtomicBool,
@@ -252,7 +264,6 @@ impl Queue {
         on_change: &mut impl FnMut(&Group),
     ) -> Result<()> {
         while !stop.load(Ordering::Relaxed) {
-            // Read before looking, so as not to miss the last one.
             let last = downloaded.load(Ordering::Acquire);
             self.create_groups()?;
             let next = self
@@ -275,7 +286,6 @@ impl Queue {
         Ok(())
     }
 
-    /// A row for every folder whose files are all downloaded.
     fn create_groups(&self) -> Result<()> {
         let dirs: Vec<String> = self
             .db
@@ -286,7 +296,6 @@ impl Queue {
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         for dir in dirs {
-            // What an earlier download of the same group extracted is not reused or touched.
             let output = (1..)
                 .map(|n| match n {
                     1 => "extracted".to_owned(),
@@ -318,7 +327,6 @@ impl Queue {
                 let message = format!("no game recognized in {}", group.dir.display());
                 ("done", group.games.is_empty().then_some(message))
             }
-            // Ctrl+C is not the group's fault.
             Err(_) if stop.load(Ordering::Relaxed) => ("pending", None),
             Err(err @ (ExtractError::NeedsPassword | ExtractError::WrongPassword)) => {
                 (NEEDS_PASSWORD, Some(err.to_string()))
@@ -331,6 +339,14 @@ impl Queue {
         on_change(&group);
         Ok(())
     }
+
+    /* =========================================================================================
+     * Steps
+     * -----------------------------------------------------------------------------------------
+     * Archives are opened up to two levels deep. The console cannot run ISO images, so each
+     * becomes a GOD or a folder, built under a temporary name; what an earlier attempt
+     * converted is found again and not repeated.
+     * ======================================================================================= */
 
     fn steps(
         &self,
@@ -353,7 +369,6 @@ impl Queue {
             self.save(group)?;
             on_change(group);
             folders = extract_all(&archives, &group.dir.join(&group.output), password, stop)?;
-            // Only one more level.
             let mut inner = Vec::new();
             for folder in &folders {
                 inner.extend(inner_archives(folder)?);
@@ -367,14 +382,10 @@ impl Queue {
         for folder in folders {
             games.extend(detect(&folder)?);
         }
-        // What an earlier attempt converted is found again below.
         games.retain(|game| !converted(group, &game.path));
         self.convert(group, games, stop, on_change)
     }
 
-    /// Replaces the ISO images, which the console cannot run, with what it can.
-    ///
-    /// A folder that exists is already complete, because it only gets its name at the end.
     fn convert(
         &self,
         group: &mut Group,
@@ -418,9 +429,14 @@ impl Queue {
         Ok(ready)
     }
 
-    /// Whether there are downloaded groups still to be processed.
+    /* =========================================================================================
+     * Stored state
+     * -----------------------------------------------------------------------------------------
+     * A group may be created between the two queries of `has_groups_left`, never undone: the
+     * order matters. Saving does nothing if the group is gone because files were added to it.
+     * ======================================================================================= */
+
     pub(crate) fn has_groups_left(&self) -> Result<bool> {
-        // In this order: a group may be created between the two queries, never undone.
         let new = "SELECT EXISTS (SELECT 1 FROM files WHERE dir NOT IN (SELECT dir FROM groups)
                    GROUP BY dir HAVING min(state = 'done'))";
         let known = "SELECT EXISTS (SELECT 1 FROM groups WHERE state IN ('pending', 'working'))";
@@ -428,7 +444,6 @@ impl Queue {
         Ok(ask(new)? || ask(known)?)
     }
 
-    /// Queues again a group that needs a password. It is kept only in memory, until it is used.
     pub fn set_password(&self, dir: &Path, password: &str) -> Result<()> {
         let mut passwords = self
             .passwords
@@ -450,7 +465,6 @@ impl Queue {
             params![dir, group.step, group.state, group.message],
         )?;
         tx.execute("DELETE FROM games WHERE dir = ?1", [dir])?;
-        // The group is gone if files were added to it in the meantime.
         if saved == 1 {
             for game in &group.games {
                 tx.execute(
@@ -471,7 +485,6 @@ impl Queue {
         Ok(())
     }
 
-    /// Temporary folders left by an extraction that was killed.
     pub(crate) fn leftovers(&self) -> Result<Vec<PathBuf>> {
         let mut found = Vec::new();
         for group in self.groups()? {

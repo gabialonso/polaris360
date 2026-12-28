@@ -1,4 +1,9 @@
-//! Extracts ZIP and 7z with 7-Zip and RAR with unar or the official 7-Zip, always into a new folder.
+/* =============================================================================================
+ * Extraction
+ * ---------------------------------------------------------------------------------------------
+ * ZIP and 7z with 7-Zip, RAR with unar or the official 7-Zip. Always into a new folder, which
+ * gets its name only once everything in it has been checked.
+ * =========================================================================================== */
 
 mod system;
 mod volumes;
@@ -19,6 +24,14 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::Value;
 pub use system::free_space;
 use volumes::Kind;
+
+/* =============================================================================================
+ * Errors and listed entries
+ * ---------------------------------------------------------------------------------------------
+ * The target of a link is relative to the root of the archive, and the listing does not always
+ * have it. An extraction may write a little more than the archive declares, for folders and
+ * rounding.
+ * =========================================================================================== */
 
 #[derive(Debug)]
 pub enum ExtractError {
@@ -45,7 +58,6 @@ impl From<anyhow::Error> for ExtractError {
     }
 }
 
-/// How far past the declared size we allow before aborting: folders and rounding.
 const SLACK: u64 = 64 << 20;
 
 struct Entry {
@@ -53,22 +65,26 @@ struct Entry {
     size: u64,
     encrypted: bool,
     link: bool,
-    /// Link target, relative to the archive root. The listing does not always have it.
     target: Option<String>,
 }
+
+/* =============================================================================================
+ * Extracting
+ * ---------------------------------------------------------------------------------------------
+ * List, check, extract to a temporary folder, check again and rename. If `stop` becomes true it
+ * is cut short. Either way a failure leaves nothing behind.
+ * =========================================================================================== */
 
 pub fn is_archive(path: &Path) -> bool {
     volumes::kind(path).is_some()
 }
 
-/// Extracts to a new folder; if `stop` becomes true it is cut short and leaves nothing behind.
 pub fn extract(
     archive: &Path,
     dest: &Path,
     password: Option<&str>,
     stop: &AtomicBool,
 ) -> Result<(), ExtractError> {
-    // An absolute path is never mistaken for an option.
     let archive = path::absolute(archive).context("invalid archive path")?;
     let dest = path::absolute(dest).context("invalid destination path")?;
     let mut kind = volumes::kind(&archive).with_context(|| {
@@ -121,7 +137,6 @@ pub fn extract(
         Ok(())
     });
     if let Err(error) = result {
-        // walk restores write permission on folders that came without it.
         let _ = walk(&tmp);
         fs::remove_dir_all(&tmp)
             .with_context(|| format!("{error}; also, could not delete {}", tmp.display()))?;
@@ -150,23 +165,29 @@ fn check_space(needed: u64, free: u64) -> Result<()> {
     Ok(())
 }
 
+/* =============================================================================================
+ * Programs
+ * ---------------------------------------------------------------------------------------------
+ * 7-Zip is `7zz` in the official package, which reads RAR, and `7z` in Fedora, which does not.
+ * On Windows it is asked for UTF-8 instead of the code page of the console. unar only takes the
+ * password as an argument, visible in `ps` while it runs. A program is killed when told to stop
+ * or when its folder grows past the limit.
+ * =========================================================================================== */
+
 fn on_path(program: &str) -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let program = format!("{program}{}", std::env::consts::EXE_SUFFIX);
     std::env::split_paths(&path).any(|dir| dir.join(&program).is_file())
 }
 
-/// 7-Zip is `7zz` in the official package, which reads RAR, and `7z` on Fedora, which does not.
 fn seven() -> Command {
     let mut cmd = Command::new(if on_path("7zz") { "7zz" } else { "7z" });
     if cfg!(windows) {
-        // Otherwise names and passwords go through the old code page of the console.
         cmd.arg("-sccUTF-8");
     }
     cmd
 }
 
-/// unar only takes the password as an argument: it shows in `ps` while running.
 fn unar(program: &str, password: Option<&str>) -> Command {
     let mut cmd = Command::new(program);
     cmd.arg("-nr");
@@ -176,7 +197,6 @@ fn unar(program: &str, password: Option<&str>) -> Command {
     cmd
 }
 
-/// Kills the process if `stop` becomes true or, with `guard`, if the folder grows past that size.
 fn run(
     mut cmd: Command,
     stdin: Option<&str>,
@@ -197,11 +217,9 @@ fn run(
         .spawn()
         .with_context(|| format!("could not run {name}; is it installed?"))?;
     if let (Some(mut pipe), Some(text)) = (child.stdin.take(), stdin) {
-        // If no password was needed, the program may exit before reading it.
         let _ = writeln!(pipe, "{text}");
     }
     let (out, err) = (child.stdout.take(), child.stderr.take());
-    // Closed when the program ends its output, that is, when it exits.
     let (running, ended) = mpsc::channel::<()>();
     thread::scope(|s| {
         let out = s.spawn(move || {
@@ -216,7 +234,6 @@ fn run(
                 bail!("interrupted");
             }
             if let Some((dir, limit)) = guard {
-                // Files can vanish during extraction: the next pass tries again.
                 let written: u64 = walk(dir)
                     .unwrap_or_default()
                     .iter()
@@ -245,6 +262,14 @@ fn read_all(pipe: Option<impl Read>) -> Vec<u8> {
     buf
 }
 
+/* =============================================================================================
+ * 7-Zip
+ * ---------------------------------------------------------------------------------------------
+ * In a listing the first match of each field counts: the comment comes later and can fake
+ * others. Lines end in `\r\n` on Windows. Exit code 1 is only a warning, and for RAR both kinds
+ * of link are listed, one of them empty.
+ * =========================================================================================== */
+
 fn list_seven(
     archive: &Path,
     password: Option<&str>,
@@ -254,7 +279,6 @@ fn list_seven(
     cmd.args(["l", "-slt", "-spd", "--"]).arg(archive);
     let out = run(cmd, password, None, stop)?;
     seven_status(archive, &out, password)?;
-    // On Windows its lines end in \r\n.
     let listing = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
     Ok(parse_seven(&listing))
 }
@@ -266,13 +290,11 @@ fn parse_seven(listing: &str) -> Vec<Entry> {
     listing
         .split("\n\n")
         .filter_map(|block| {
-            // First match of each field: the comment comes later and can fake others.
             let field = |name: &str| {
                 block
                     .lines()
                     .find_map(|l| l.strip_prefix(name)?.strip_prefix(" = "))
             };
-            // For RAR both are listed, one of them empty.
             let link = |name| field(name).filter(|t| !t.is_empty());
             let target = link("Symbolic Link").or(link("Hard Link"));
             let path = field("Path")?;
@@ -291,7 +313,6 @@ fn parse_seven(listing: &str) -> Vec<Entry> {
         .collect()
 }
 
-/// `target` relative to the root, for a symlink located at `link`.
 fn beside(link: &str, target: &str) -> String {
     let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
     match link.rsplit_once(separators) {
@@ -301,7 +322,6 @@ fn beside(link: &str, target: &str) -> String {
 }
 
 fn seven_status(archive: &Path, out: &Output, password: Option<&str>) -> Result<(), ExtractError> {
-    // 1 is only a warning, such as extra data at the end.
     if matches!(out.status.code(), Some(0 | 1)) {
         return Ok(());
     }
@@ -334,6 +354,13 @@ fn text(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
 }
 
+/* =============================================================================================
+ * unar and unpacking
+ * ---------------------------------------------------------------------------------------------
+ * Error 15 of unar is a wrong password. RAR4 has no password check, so there it only shows up
+ * as a bad checksum.
+ * =========================================================================================== */
+
 fn list_rar(
     archive: &Path,
     password: Option<&str>,
@@ -348,7 +375,6 @@ fn list_rar(
     let json: Value = serde_json::from_slice(&out.stdout)
         .map_err(|_| damaged(archive, "", "lsar could not list it"))?;
     match json["lsarError"].as_u64() {
-        // XADPasswordError
         Some(15) => return Err(ExtractError::WrongPassword),
         Some(n) => return Err(damaged(archive, "", &format!("lsar error {n}")).into()),
         None if !out.status.success() => {
@@ -401,7 +427,6 @@ fn unpack(
         return Ok(());
     }
     let text = text(&out);
-    // RAR4 has no password check: a wrong one only shows up as a bad checksum.
     let wrong = ["wrong password", "Wrong checksum", "Error on decrunching"];
     if encrypted && wrong.iter().any(|w| text.contains(w)) {
         return Err(ExtractError::WrongPassword);
@@ -410,14 +435,20 @@ fn unpack(
     Err(damaged(archive, "", &failed.join(" ")).into())
 }
 
-/// Path components; `\` counts as a separator because RAR and some ZIPs use it.
+/* =============================================================================================
+ * Safety of the entries
+ * ---------------------------------------------------------------------------------------------
+ * Nothing may be written outside the new folder: no absolute paths, no `..`, no links that lead
+ * out and nothing written through a link. `\` counts as a separator because RAR and some ZIPs
+ * use it, and names are compared in lowercase. Windows also refuses every link and the names it
+ * takes for devices, streams or another name.
+ * =========================================================================================== */
+
 fn parts(path: &str) -> impl Iterator<Item = &str> {
     path.split(['/', '\\'])
         .filter(|p| !p.is_empty() && *p != ".")
 }
 
-/// Whether Windows would refuse the name or take it for something else: a device, a stream of
-/// another file, or the same name without its final dots and spaces.
 pub fn reserved_on_windows(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default().trim_end();
     let stem = stem.to_ascii_uppercase();
@@ -438,7 +469,6 @@ fn is_absolute(path: &str) -> bool {
 
 fn check_entries(entries: &[Entry]) -> Result<()> {
     ensure!(!entries.is_empty(), "the archive is empty or damaged");
-    // Lowercase, in case the disk is case-insensitive.
     let clean = |p: &str| parts(p).collect::<Vec<_>>().join("/").to_lowercase();
     let links: HashSet<_> = entries
         .iter()
@@ -458,7 +488,6 @@ fn check_entries(entries: &[Entry]) -> Result<()> {
                 "name not allowed on Windows in the archive: {:?}",
                 e.path
             );
-            // Making one needs special rights, and no game has them.
             ensure!(
                 !e.link,
                 "the archive has a link, which is not supported on Windows: {:?}",
@@ -490,7 +519,13 @@ fn check_entries(entries: &[Entry]) -> Result<()> {
     Ok(())
 }
 
-/// Everything under `root`, without following links. Makes folders accessible to their owner.
+/* =============================================================================================
+ * Extracted files
+ * ---------------------------------------------------------------------------------------------
+ * Listed without following links. Folders that came without permissions are made accessible to
+ * their owner.
+ * =========================================================================================== */
+
 fn walk(root: &Path) -> io::Result<Vec<(PathBuf, Metadata)>> {
     let mut found = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
@@ -507,6 +542,12 @@ fn walk(root: &Path) -> io::Result<Vec<(PathBuf, Metadata)>> {
     }
     Ok(found)
 }
+
+/* =============================================================================================
+ * Tests
+ * ---------------------------------------------------------------------------------------------
+ * A program that writes a few bytes and then waits for a minute stands for a long extraction.
+ * =========================================================================================== */
 
 #[cfg(test)]
 mod tests {
@@ -560,7 +601,6 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(20));
     }
 
-    /// Writes a few bytes to `file` and then does nothing for a minute.
     fn slow_writer(file: &Path) -> Command {
         let mut cmd;
         if cfg!(windows) {

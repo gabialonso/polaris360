@@ -10,13 +10,20 @@ license.workspace = true
 name = "polaris360"
 path = "src/main.rs"
 
+# ============================================================================================
+# Drawing the window
+# --------------------------------------------------------------------------------------------
+# Slint uses winit, which covers Wayland, X11 and Windows, and FemtoVG, which draws on the GPU with
+# plain OpenGL and builds without Skia. Where there is no OpenGL 2 on Windows, as in virtual machines
+# and remote sessions, it falls back to its software renderer. On Linux, fontique is never called: it
+# makes fontconfig load at run time, so that its development package is not needed to build. The WebP
+# of `image` is for the demo pictures, which Slint decodes.
+# ============================================================================================
+
 [dependencies]
 anyhow.workspace = true
-# WebP is for the demo pictures, which Slint decodes.
 image = { workspace = true, features = ["webp"] }
-# winit covers Wayland and X11; FemtoVG draws on the GPU with plain OpenGL and builds without Skia.
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
-# Slint's winit backend, needed to create the Wayland/X11 window at runtime.
 i-slint-backend-winit = { version = "1.19.1", default-features = false, features = ["renderer-femtovg", "wayland", "x11"] }
 polaris-core = { path = "../core" }
 polaris-resolvers = { path = "../resolvers" }
@@ -25,12 +32,10 @@ polaris-aurora = { path = "../aurora" }
 url = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Never called: loads fontconfig at run time, so its development package is not needed to build.
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(windows)'.dependencies]
-# Slint falls back to it where there is no OpenGL 2, as in virtual machines and remote sessions.
 i-slint-backend-winit = { version = "1.19.1", default-features = false, features = ["renderer-software"] }
 
 [build-dependencies]

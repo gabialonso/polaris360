@@ -6,6 +6,12 @@ struct Step { icon: image, title: string, text: string }
 struct State { mark: Mark, tone: Tone, text: string }
 struct Answer { question: string, answer: string }
 
+/* =============================================================================================
+ * Texts and the four steps
+ * ---------------------------------------------------------------------------------------------
+ * The steps are numbered cards, side by side.
+ * =========================================================================================== */
+
 component Heading inherits Label {
     font-size: Theme.heading;
     font-weight: 600;
@@ -17,13 +23,28 @@ component Note inherits Text {
     wrap: word-wrap;
 }
 
-// The whole process as numbered cards, side by side.
 export component Steps inherits HorizontalLayout {
     property <[Step]> steps: [
-        { icon: Icons.link, title: @tr("Paste the link"), text: @tr("Copy the link to your game and tap Paste link. MediaFire, Pixeldrain, Internet Archive and direct links work.") },
-        { icon: Icons.download, title: @tr("Wait"), text: @tr("It downloads, extracts and gets ready on its own. You can close the window: it continues where it stopped.") },
-        { icon: Icons.usb, title: @tr("Copy it to the USB"), text: @tr("Connect a USB drive formatted as FAT32, tick the games that are ready and tap Copy. Nothing you already have is deleted.") },
-        { icon: Icons.eject, title: @tr("Take it to the console"), text: @tr("Tap Eject before you unplug the USB. Connect it to the console and look for the game in Aurora.") },
+        {
+            icon: Icons.link,
+            title: @tr("Paste the link"),
+            text: @tr("Copy the link to your game and tap Paste link. MediaFire, Pixeldrain, Internet Archive and direct links work.")
+        },
+        {
+            icon: Icons.download,
+            title: @tr("Wait"),
+            text: @tr("It downloads, extracts and gets ready on its own. You can close the window: it continues where it stopped.")
+        },
+        {
+            icon: Icons.usb,
+            title: @tr("Copy it to the USB"),
+            text: @tr("Connect a USB drive formatted as FAT32, tick the games that are ready and tap Copy. Nothing you already have is deleted.")
+        },
+        {
+            icon: Icons.eject,
+            title: @tr("Take it to the console"),
+            text: @tr("Tap Eject before you unplug the USB. Connect it to the console and look for the game in Aurora.")
+        },
     ];
     spacing: 14px;
     for step[i] in steps: Panel {
@@ -31,23 +52,48 @@ export component Steps inherits HorizontalLayout {
         preferred-width: 0px;
         accessible-role: list-item;
         accessible-label: @tr("Step ") + (i + 1) + ": " + step.title;
+
         VerticalLayout {
             padding: 18px;
             spacing: 10px;
             alignment: start;
+
             HorizontalLayout {
                 spacing: 12px;
+
                 Rectangle {
                     width: 44px;
                     height: 44px;
                     border-radius: 22px;
                     background: Theme.current;
-                    Icon { width: 24px; height: 24px; source: step.icon; tint: Theme.accent; }
+
+                    Icon {
+                        width: 24px;
+                        height: 24px;
+                        source: step.icon;
+                        tint: Theme.accent;
+                    }
                 }
-                Label { text: i + 1; font-size: Theme.title; font-weight: 600; color: Theme.text-3; accessible-role: none; }
+
+                Label {
+                    text: i + 1;
+                    font-size: Theme.title;
+                    font-weight: 600;
+                    color: Theme.text-3;
+                    accessible-role: none;
+                }
             }
-            Label { text: step.title; font-size: Theme.name; font-weight: 600; wrap: word-wrap; }
-            Note { text: step.text; }
+
+            Label {
+                text: step.title;
+                font-size: Theme.name;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+
+            Note {
+                text: step.text;
+            }
         }
     }
 }
@@ -66,20 +112,47 @@ export component Guide inherits Scroller {
         { mark: Mark.alert, tone: Tone.bad, text: @tr("There was a problem") },
     ];
     property <[Answer]> answers: [
-        { question: @tr("It asks for a password"), answer: @tr("It is the password of the compressed file. It is usually on the page where you got the link. Type it above the list and tap Extract.") },
-        { question: @tr("My USB says it has to be FAT32"), answer: @tr("The console only reads that format. Format it as FAT32 with the system disk tool. Formatting erases everything on it.") },
-        { question: @tr("A download failed"), answer: @tr("Tap Retry. If it fails again, check the reason in Details: most often the file is no longer on the server.") },
-        { question: @tr("The game does not show up on the console"), answer: @tr("In Aurora, check that the Games folder on the USB is one of the folders it searches for games. Games converted to GOD go in the Content folder.") },
-        { question: @tr("I run out of space on the computer"), answer: @tr("When a game is already on the USB, tick it, tap Remove and choose Delete the files.") },
-        { question: @tr("How do I set the cover?"), answer: @tr("In Covers, choose the game and an image. When you copy the game, the cover goes to the Caratulas folder on the USB, so you can install it in Aurora.") },
+        {
+            question: @tr("It asks for a password"),
+            answer: @tr("It is the password of the compressed file. It is usually on the page where you got the link. Type it above the list and tap Extract.")
+        },
+        {
+            question: @tr("My USB says it has to be FAT32"),
+            answer: @tr("The console only reads that format. Format it as FAT32 with the system disk tool. Formatting erases everything on it.")
+        },
+        {
+            question: @tr("A download failed"),
+            answer: @tr("Tap Retry. If it fails again, check the reason in Details: most often the file is no longer on the server.")
+        },
+        {
+            question: @tr("The game does not show up on the console"),
+            answer: @tr("In Aurora, check that the Games folder on the USB is one of the folders it searches for games. Games converted to GOD go in the Content folder.")
+        },
+        {
+            question: @tr("I run out of space on the computer"),
+            answer: @tr("When a game is already on the USB, tick it, tap Remove and choose Delete the files.")
+        },
+        {
+            question: @tr("How do I set the cover?"),
+            answer: @tr("In Covers, choose the game and an image. When you copy the game, the cover goes to the Caratulas folder on the USB, so you can install it in Aurora.")
+        },
     ];
+
     VerticalLayout {
         padding-right: 14px;
         spacing: 16px;
         alignment: start;
-        Heading { text: @tr("How to get a game to the console"); }
-        Steps {}
-        Heading { text: @tr("What each symbol means"); }
+
+        Heading {
+            text: @tr("How to get a game to the console");
+        }
+
+        Steps { }
+
+        Heading {
+            text: @tr("What each symbol means");
+        }
+
         Panel {
             VerticalLayout {
                 padding: 18px;
@@ -89,19 +162,39 @@ export component Guide inherits Scroller {
                         horizontal-stretch: 1;
                         preferred-width: 0px;
                         spacing: 10px;
-                        MarkIcon { mark: root.states[start + i].mark; tone: root.states[start + i].tone; }
-                        Label { text: root.states[start + i].text; horizontal-stretch: 1; }
+
+                        MarkIcon {
+                            mark: root.states[start + i].mark;
+                            tone: root.states[start + i].tone;
+                        }
+
+                        Label {
+                            text: root.states[start + i].text;
+                            horizontal-stretch: 1;
+                        }
                     }
                 }
             }
         }
-        Heading { text: @tr("Frequently asked questions"); }
+
+        Heading {
+            text: @tr("Frequently asked questions");
+        }
+
         for item in root.answers: Panel {
             VerticalLayout {
                 padding: 16px;
                 spacing: 4px;
-                Label { text: item.question; font-size: Theme.name; font-weight: 600; }
-                Note { text: item.answer; }
+
+                Label {
+                    text: item.question;
+                    font-size: Theme.name;
+                    font-weight: 600;
+                }
+
+                Note {
+                    text: item.answer;
+                }
             }
         }
     }

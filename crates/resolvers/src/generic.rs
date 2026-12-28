@@ -1,3 +1,12 @@
+/* =============================================================================================
+ * Direct links
+ * ---------------------------------------------------------------------------------------------
+ * Plain http and local hosts are allowed: it may be a NAS. The original link is kept, because
+ * the target of a redirect may expire. The size is asked for uncompressed; some servers refuse
+ * HEAD or answer it with 0, and then only the headers of a GET are read. A weak ETag may differ
+ * between servers that hold the same file, so it is ignored.
+ * =========================================================================================== */
+
 use anyhow::{Context, Result, ensure};
 use percent_encoding::percent_decode_str;
 use ureq::http::{HeaderMap, header};
@@ -6,18 +15,13 @@ use url::Url;
 
 use crate::{RemoteFile, safe_name};
 
-/// Direct link to a file. Plain http and local hosts are allowed: it may be a NAS.
-///
-/// `url` is the original link, not the redirect target, which may expire.
 pub(crate) fn file(agent: &Agent, link: &Url) -> Result<RemoteFile> {
-    // Uncompressed, so that Content-Length is the size of the file.
     let mut response = agent
         .head(link.as_str())
         .header(header::ACCEPT_ENCODING, "identity")
         .call()
         .context("could not connect to the server")?;
     if !response.status().is_success() {
-        // Some servers do not accept HEAD: from GET, only the headers are read.
         response = agent
             .get(link.as_str())
             .header(header::ACCEPT_ENCODING, "identity")
@@ -46,7 +50,6 @@ pub(crate) fn file(agent: &Agent, link: &Url) -> Result<RemoteFile> {
     };
     let etag = text(headers, header::ETAG);
     let modified = text(headers, header::LAST_MODIFIED);
-    // A weak ETag may differ between servers that hold the same file.
     let version = if etag.starts_with('"') || modified.is_empty() {
         etag
     } else {
@@ -54,7 +57,6 @@ pub(crate) fn file(agent: &Agent, link: &Url) -> Result<RemoteFile> {
     };
     Ok(RemoteFile {
         name: safe_name(&name)?,
-        // Some servers answer a HEAD with 0 instead of working out the size.
         size: text(headers, header::CONTENT_LENGTH)
             .parse()
             .ok()
@@ -65,6 +67,12 @@ pub(crate) fn file(agent: &Agent, link: &Url) -> Result<RemoteFile> {
     })
 }
 
+/* =============================================================================================
+ * Name of the file
+ * ---------------------------------------------------------------------------------------------
+ * In Content-Disposition, `filename*` takes precedence over `filename`.
+ * =========================================================================================== */
+
 fn text(headers: &HeaderMap, name: header::HeaderName) -> String {
     headers
         .get(name)
@@ -72,9 +80,7 @@ fn text(headers: &HeaderMap, name: header::HeaderName) -> String {
         .unwrap_or_default()
 }
 
-/// Name from Content-Disposition; `filename*` (UTF-8) takes precedence over `filename`.
 fn disposition_name(header: &str) -> Option<String> {
-    // to_ascii_lowercase does not move the indices.
     let lower = header.to_ascii_lowercase();
     let value = |key: &str| Some(&header[lower.find(key)? + key.len()..]);
     let extended = value("filename*=").and_then(|v| {

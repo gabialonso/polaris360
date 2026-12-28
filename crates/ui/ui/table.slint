@@ -2,21 +2,25 @@ import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Label, Icon, Bar, Tick, Pressable } from "widgets.slint";
 
+/* =============================================================================================
+ * Types shared with Rust
+ * ---------------------------------------------------------------------------------------------
+ * Before detection the name of a game is that of its file. The progress is below zero when
+ * there is nothing to measure.
+ * =========================================================================================== */
+
 export enum Tone { plain, good, bad }
-// What a row is doing, as an icon.
 export enum Mark { none, wait, download, extract, detect, convert, pause, ready, alert, lock, usb }
 export enum Column { name, size, status }
 
 export struct Row {
     name: string,
-    // Before detection the name is only a file name.
     detected: bool,
     thumb: image,
     size: float,
     status: string,
     tone: Tone,
     mark: Mark,
-    // Below zero when there is nothing to measure.
     progress: float,
     ticked: bool,
     current: bool,
@@ -39,8 +43,16 @@ component Cover inherits Rectangle {
     border-color: Theme.outline;
     clip: true;
     background: Theme.panel;
-    if root.thumb.width > 0: Image { width: 100%; height: 100%; source: root.thumb; accessible-role: none; }
-    if root.thumb.width == 0: Icon { source: Icons.case; tint: Theme.text-2; }
+    if root.thumb.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.thumb;
+        accessible-role: none;
+    }
+    if root.thumb.width == 0: Icon {
+        source: Icons.case;
+        tint: Theme.text-2;
+    }
 }
 
 component Header inherits Pressable {
@@ -49,9 +61,11 @@ component Header inherits Pressable {
     in property <bool> right;
     accessible-label: @tr("Sort by ") + self.label;
     accessible-description: !sorted ? "" : ascending ? @tr("Ascending") : @tr("Descending");
+
     HorizontalLayout {
         spacing: 4px;
         alignment: root.right ? end : start;
+
         Label {
             text: root.label;
             font-size: Theme.small;
@@ -59,12 +73,25 @@ component Header inherits Pressable {
             color: root.sorted || root.hovered ? Theme.text : Theme.text-2;
             accessible-role: none;
         }
+
         if root.sorted: VerticalLayout {
             alignment: center;
-            Icon { width: 14px; height: 14px; source: root.ascending ? Icons.down : Icons.up; }
+
+            Icon {
+                width: 14px;
+                height: 14px;
+                source: root.ascending ? Icons.down : Icons.up;
+            }
         }
     }
 }
+
+/* =============================================================================================
+ * Table
+ * ---------------------------------------------------------------------------------------------
+ * The mouse and the keyboard do the same: arrows, pages, Space to tick and Enter to open the
+ * details.
+ * =========================================================================================== */
 
 export component GameTable inherits FocusScope {
     in property <[Row]> rows;
@@ -125,13 +152,14 @@ export component GameTable inherits FocusScope {
         Rectangle {
             height: 38px;
             background: Theme.bar;
+
             HorizontalLayout {
-                // Room for the focus outline of the headers.
                 padding-top: 5px;
                 padding-bottom: 5px;
                 padding-left: 14px;
                 padding-right: 14px;
                 spacing: 14px;
+
                 Pressable {
                     width: 20px;
                     label: @tr("Select all");
@@ -139,15 +167,49 @@ export component GameTable inherits FocusScope {
                     accessible-checkable: true;
                     accessible-checked: root.all-ticked;
                     clicked => { root.tick-all(); }
-                    Tick { on: root.all-ticked; }
+
+                    Tick {
+                        on: root.all-ticked;
+                    }
                 }
-                Rectangle { width: 34px; }
-                Header { label: @tr("Game"); sorted: root.has-sort && root.sorted == Column.name; ascending: root.ascending; clicked => { root.sort(Column.name); } horizontal-stretch: 1; }
-                Header { label: @tr("Status"); sorted: root.has-sort && root.sorted == Column.status; ascending: root.ascending; clicked => { root.sort(Column.status); } width: root.status-width; }
-                Header { label: @tr("Size"); right: true; sorted: root.has-sort && root.sorted == Column.size; ascending: root.ascending; clicked => { root.sort(Column.size); } width: root.size-width; }
+
+                Rectangle {
+                    width: 34px;
+                }
+
+                Header {
+                    label: @tr("Game");
+                    sorted: root.has-sort && root.sorted == Column.name;
+                    ascending: root.ascending;
+                    clicked => { root.sort(Column.name); }
+                    horizontal-stretch: 1;
+                }
+
+                Header {
+                    label: @tr("Status");
+                    sorted: root.has-sort && root.sorted == Column.status;
+                    ascending: root.ascending;
+                    clicked => { root.sort(Column.status); }
+                    width: root.status-width;
+                }
+
+                Header {
+                    label: @tr("Size");
+                    right: true;
+                    sorted: root.has-sort && root.sorted == Column.size;
+                    ascending: root.ascending;
+                    clicked => { root.sort(Column.size); }
+                    width: root.size-width;
+                }
             }
-            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
         }
+
         list := ListView {
             for row[i] in root.rows: line := Rectangle {
                 property <string> size: row.size <= 0 ? "" : row.size < 0.1 ? max(1, round(row.size * 1000)) + " MB" : row.size.to-fixed(1) + " GB";
@@ -161,6 +223,7 @@ export component GameTable inherits FocusScope {
                 accessible-checkable: true;
                 accessible-checked: row.ticked;
                 accessible-action-default => { root.tick(i); }
+
                 hit := TouchArea {
                     double-clicked => { root.open(); }
                     pointer-event(event) => {
@@ -174,25 +237,64 @@ export component GameTable inherits FocusScope {
                         }
                     }
                 }
-                Rectangle { x: 0; width: 3px; background: row.current ? Theme.accent : transparent; }
-                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.row-line; }
+
+                Rectangle {
+                    x: 0;
+                    width: 3px;
+                    background: row.current ? Theme.accent : transparent;
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.row-line;
+                }
+
                 HorizontalLayout {
                     padding-left: 14px;
                     padding-right: 14px;
                     spacing: 14px;
+
                     TouchArea {
                         width: 20px;
                         mouse-cursor: pointer;
                         clicked => { root.focus(); root.tick(i); }
-                        Tick { on: row.ticked; }
+
+                        Tick {
+                            on: row.ticked;
+                        }
                     }
-                    VerticalLayout { alignment: center; Cover { thumb: row.thumb; } }
-                    Label { text: row.name; font-size: Theme.name; font-weight: row.detected ? 600 : 400; horizontal-stretch: 1; accessible-role: none; }
-                    VerticalLayout { alignment: center; MarkIcon { mark: row.mark; tone: row.tone; } }
+
+                    VerticalLayout {
+                        alignment: center;
+
+                        Cover {
+                            thumb: row.thumb;
+                        }
+                    }
+
+                    Label {
+                        text: row.name;
+                        font-size: Theme.name;
+                        font-weight: row.detected ? 600 : 400;
+                        horizontal-stretch: 1;
+                        accessible-role: none;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+
+                        MarkIcon {
+                            mark: row.mark;
+                            tone: row.tone;
+                        }
+                    }
+
                     VerticalLayout {
                         width: root.status-width - 34px;
                         alignment: center;
                         spacing: 4px;
+
                         HorizontalLayout {
                             Label {
                                 text: row.progress < 0 ? row.status : row.status + " · " + round(row.progress * 100) + "%";
@@ -201,13 +303,24 @@ export component GameTable inherits FocusScope {
                                 accessible-role: none;
                             }
                         }
-                        if row.progress >= 0: Bar { value: row.progress; accessible-role: none; }
+
+                        if row.progress >= 0: Bar {
+                            value: row.progress;
+                            accessible-role: none;
+                        }
                     }
-                    Label { text: line.size; width: root.size-width; horizontal-alignment: right; accessible-role: none; }
+
+                    Label {
+                        text: line.size;
+                        width: root.size-width;
+                        horizontal-alignment: right;
+                        accessible-role: none;
+                    }
                 }
             }
         }
     }
+
     Rectangle {
         border-width: 2px;
         border-color: Theme.accent;

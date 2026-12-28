@@ -50,7 +50,12 @@ fn repeated_names_do_not_collide() {
     );
 }
 
-// Public domain: a US Civil Defense educational film (1951). Metadata only.
+/* =============================================================================================
+ * On the network
+ * ---------------------------------------------------------------------------------------------
+ * Reads only the metadata of a US Civil Defense film of 1951, in the public domain.
+ * =========================================================================================== */
+
 #[test]
 #[ignore = "uses the network"]
 fn live_archive_and_pixeldrain() {

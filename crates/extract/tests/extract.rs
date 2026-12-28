@@ -1,3 +1,9 @@
+/* =============================================================================================
+ * Extraction, with the real programs
+ * ---------------------------------------------------------------------------------------------
+ * `fixtures.py` builds the archives that no program would create.
+ * =========================================================================================== */
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,7 +15,13 @@ fn extract(archive: &Path, dest: &Path, password: Option<&str>) -> Result<(), Ex
     polaris_extract::extract(archive, dest, password, &AtomicBool::new(false))
 }
 
-/// Test folder that deletes itself.
+/* =============================================================================================
+ * Test folder
+ * ---------------------------------------------------------------------------------------------
+ * Deletes itself. A failed extraction must leave no destination, no temporary folder and
+ * nothing written outside.
+ * =========================================================================================== */
+
 struct Dir(PathBuf);
 
 impl Dir {
@@ -21,7 +33,6 @@ impl Dir {
         Self(dir)
     }
 
-    /// A fixtures.py case, in `in/`.
     fn fixture(case: &str) -> Self {
         let dir = Self::new(case);
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures.py");
@@ -33,7 +44,6 @@ impl Dir {
         dir
     }
 
-    /// `src/` with an incompressible 300 kB file and one with a non-ASCII name, packed with 7z.
     fn seven(test: &str, archive: &str, options: &[&str]) -> Self {
         let dir = Self::new(test);
         fs::create_dir(dir.0.join("src")).unwrap();
@@ -57,7 +67,6 @@ impl Dir {
         extract(&self.input(name), &dest, password).map(|()| dest)
     }
 
-    /// Fails, leaving no destination, no temporary folder and nothing written outside.
     fn fails(&self, name: &str, password: Option<&str>) -> ExtractError {
         let list = || {
             let mut names: Vec<_> = fs::read_dir(&self.0)
@@ -111,18 +120,23 @@ fn rar_data() -> Vec<u8> {
     (0..=255).cycle().take(256 * 400).collect()
 }
 
+/* =============================================================================================
+ * ZIP and 7z
+ * ---------------------------------------------------------------------------------------------
+ * 7-Zip does not create ZIPs with non-ASCII passwords, and Windows does not allow `*` in a
+ * name.
+ * =========================================================================================== */
+
 #[test]
 fn zip_and_7z() {
     for name in ["-a b.zip", "-a b.7z"] {
         let dir = Dir::seven(&format!("simple{}", name.len()), name, &[]);
         assert!(is_archive(&dir.input(name)));
         check_seven(&dir.extract(name, None).unwrap());
-        // An unneeded password does no harm.
         extract(&dir.input(name), &dir.0.join("other"), Some("x")).unwrap();
     }
 }
 
-// Windows does not allow `*` in a name.
 #[cfg(unix)]
 #[test]
 fn wildcard_name() {
@@ -154,7 +168,6 @@ fn multipart() {
 
 #[test]
 fn with_password() {
-    // 7-Zip does not create ZIPs with non-ASCII passwords.
     let cases: [(&str, &str, &[&str]); 4] = [
         ("a.zip", "-a password", &["-p-a password"]),
         ("aes.zip", "-a password", &["-p-a password", "-mem=AES256"]),
@@ -207,6 +220,12 @@ fn not_an_archive() {
     dir.fails_with("a.zip", None, "is not a ZIP");
 }
 
+/* =============================================================================================
+ * Malicious and odd ZIPs
+ * ---------------------------------------------------------------------------------------------
+ * Windows refuses every link, also the ones that stay inside.
+ * =========================================================================================== */
+
 #[test]
 fn malicious_zip() {
     for (case, text) in [
@@ -222,7 +241,6 @@ fn malicious_zip() {
     }
 }
 
-// On Windows every link is refused.
 #[cfg(unix)]
 #[test]
 fn inner_link() {

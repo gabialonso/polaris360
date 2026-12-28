@@ -1,9 +1,14 @@
-# Records every step of a UI test: trace.json, pictures before and after, and the tree on failure.
+<# ============================================================================================
+   Trace of a UI test
+   --------------------------------------------------------------------------------------------
+   Every step leaves its action, selector, result, duration and error in trace.json, a picture before
+   and after and, if it fails, the tree of elements. The file is written after each step, so that a
+   test cut short leaves what it did. Pictures and tree come from the caller as functions that take the
+   path to write; if they cannot be saved, the result of the step does not change.
+   ============================================================================================ #>
 
 $ErrorActionPreference = 'Stop'
 $script:Run = $null
-
-# Capture and Dump receive the path to write; Harness.psm1 gives the real ones.
 function Start-Trace([string]$Name, [string]$Output, [scriptblock]$Capture, [scriptblock]$Dump) {
     New-Item -ItemType Directory -Force $Output | Out-Null
     $script:Run = @{
@@ -19,14 +24,10 @@ function Start-Trace([string]$Name, [string]$Output, [scriptblock]$Capture, [scr
     }
     Save-Trace
 }
-
-# Written after every step, so that a test cut short leaves what it did.
 function Save-Trace {
     $path = Join-Path $script:Run.Output 'trace.json'
     $script:Run.Trace | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $path
 }
-
-# The name of the file, or null: evidence that cannot be saved must not hide the result.
 function Save-Evidence([scriptblock]$Save, [string]$File) {
     try {
         & $Save (Join-Path $script:Run.Output $File) | Out-Null
@@ -36,8 +37,12 @@ function Save-Evidence([scriptblock]$Save, [string]$File) {
         $null
     }
 }
+<# ============================================================================================
+   Steps
+   --------------------------------------------------------------------------------------------
+   Runs a block as one step and returns its value. A failure is recorded and thrown again.
+   ============================================================================================ #>
 
-# Runs Body as one step and returns its value. A failure is recorded and thrown again.
 function Invoke-Step([string]$Action, [string]$Selector, [scriptblock]$Body) {
     $number = $script:Run.Trace.steps.Count + 1
     $prefix = '{0:d2}-{1}' -f $number, $Action
@@ -73,11 +78,15 @@ function Invoke-Step([string]$Action, [string]$Selector, [scriptblock]$Body) {
     $value
 }
 
+<# ============================================================================================
+   Summary
+   --------------------------------------------------------------------------------------------
+   Closes the trace and adds a table with its steps to the summary of the job on GitHub.
+   ============================================================================================ #>
+
 function Format-Cell([string]$Text) {
     $Text -replace '\r?\n', ' ' -replace '\|', '\|'
 }
-
-# Closes the trace and adds it to the summary of the job. Failure is what stopped the test, if any.
 function Complete-Trace($Failure) {
     $trace = $script:Run.Trace
     $trace.result = if ($Failure) { 'failed' } else { 'passed' }

@@ -1,3 +1,11 @@
+/* =============================================================================================
+ * MediaFire
+ * ---------------------------------------------------------------------------------------------
+ * The API answers to missing and invalid keys are real (2026-12-25). To try a real link:
+ * POLARIS_MEDIAFIRE_URL=<link> cargo test -p polaris-resolvers live_resolves -- --ignored
+ * --nocapture
+ * =========================================================================================== */
+
 use std::cell::RefCell;
 
 use super::*;
@@ -129,7 +137,6 @@ fn pasted_link_only_replaces_a_page_read_without_link() {
     assert!(resolver(INFO, Some("<html></html>"), None).is_err());
     assert!(resolver(INFO, None, Some(PASTED)).is_err());
     let private = INFO.replace("public", "private");
-    // Real API response to a key that does not exist (2026-12-25).
     let unknown = r#"{"response":{"action":"file\/get_info","message":"Unknown or Invalid QuickKey","error":110,"result":"Error","current_api_version":"1.5"}}"#;
     for (info, expected) in [
         (private.as_str(), "private"),
@@ -255,7 +262,6 @@ fn endless_folder_stops() {
 
 #[test]
 fn folder_reports_errors() {
-    // Real API response to an invalid key (2026-12-25).
     let invalid = r#"{"response":{"action":"folder\/get_content","message":"Unknown or invalid FolderKey","error":112,"result":"Error","current_api_version":"1.5"}}"#;
     let error = list_with(|_| invalid.into()).unwrap_err().to_string();
     assert!(error.contains("Unknown or invalid FolderKey"), "{error}");
@@ -279,7 +285,6 @@ fn live_api_rejects_invalid_key() {
     assert!(error.contains("Unknown or invalid FolderKey"), "{error}");
 }
 
-// Usage: POLARIS_MEDIAFIRE_URL=<link> cargo test -p polaris-resolvers live_resolves -- --ignored --nocapture
 #[test]
 #[ignore = "uses the network and your own link"]
 fn live_resolves_link() {
