@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="docs/readme/banner.webp" width="100%" alt="Polaris360">
+<img src="docs/brand/icon.svg" width="96" alt="">
+
+# Polaris360
+
+Prepares your own Xbox 360 games for a modded console with the Aurora dashboard,<br>from the link to the USB drive.
 
 <a href="README.md"><img src="docs/readme/lang-en-on.png" height="34" alt="English"></a> <a href="README.es.md"><img src="docs/readme/lang-es.png" height="34" alt="Español"></a>
-
-### Paste a link. Get a USB drive ready for your Xbox 360.
-
-Polaris360 downloads, extracts, converts and copies your own games for a modded console with the Aurora dashboard.<br>You do not need to know about formats, folders or commands.
 
 <a href="https://github.com/gabialonso/polaris360/releases/latest/download/Polaris360-Setup.exe"><img src="docs/readme/download-windows-en.png" height="48" alt="Download for Windows"></a> &nbsp; <a href="https://github.com/gabialonso/polaris360/releases/latest/download/polaris360-x86_64.flatpak"><img src="docs/readme/download-linux-en.png" height="48" alt="Download for Linux"></a>
 
@@ -14,41 +14,28 @@ Polaris360 downloads, extracts, converts and copies your own games for a modded 
 
 <br>
 
+<img src="docs/readme/steps-en.webp" width="100%" alt="1. Paste the link of your game. 2. Wait while it downloads, extracts and converts. 3. Copy the game to a USB drive. The app checks it.">
+
+<br><br>
+
 <img src="docs/screenshots/queue-en.jpg" width="100%" alt="The list of downloads, with the progress of each game">
 
 </div>
 
-## How it works
+## What it does
 
-| | | |
-|:-:|---|---|
-| **1** | **Paste** | A link from MediaFire, Pixeldrain, Internet Archive, or a direct one. If the download is cut, it goes on from there. |
-| **2** | **Wait** | It extracts ZIP, 7z and RAR, also in parts or with a password, identifies the game and converts the ISO if needed. |
-| **3** | **Copy** | Connect a FAT32 USB drive, tick your games and press Copy. Each file goes to its place and is read back to check it. |
-| **4** | **Play** | Eject the drive from the app and connect it to your console. |
+- **Downloads** from MediaFire, Pixeldrain, Internet Archive or a direct link, and goes on from where it was if it is cut.
+- **Extracts** ZIP, 7z and RAR, also in parts or with a password.
+- **Recognizes** the game and converts it if needed.
+- **Copies** each file to its place on a FAT32 USB drive and reads it back to check it.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/screenshots/usb-en.jpg" alt="Choosing the USB drive and the games"></td>
-<td width="50%"><img src="docs/screenshots/guide-en.jpg" alt="The built-in guide"></td>
-</tr>
-<tr>
-<td align="center">See what fits before copying</td>
-<td align="center">A guide inside the app (F1)</td>
-</tr>
-</table>
+## Copy to USB
 
-<sub>The games shown are made up.</sub>
+<img src="docs/screenshots/usb-en.jpg" width="100%" alt="Choosing the USB drive and the games">
 
-## Your files are safe
+Tick your games, see whether they fit and press Copy. Nothing on the drive is deleted or replaced. If you pull it out halfway, connect it and copy again: the games that were finished stay.
 
-- **Nothing is deleted or replaced** on the USB drive.
-- **Every copy is checked** by reading it back from the drive. If you pull the drive out halfway, connect it and copy again: what was finished is kept.
-- **The system disk is never offered** as a destination.
-- **Suspicious archives are refused** if they try to write outside their folder.
-
-> [!NOTE]
-> Polaris360 is young. Copying is tested on every change, but not every game, cover or console has been tried.
+The app has a guide inside (F1), in English and Spanish.
 
 ## Install
 
@@ -107,6 +94,9 @@ cargo build --release
 The packages are made by [`packaging/io.github.gabialonso.polaris360.yml`](packaging/io.github.gabialonso.polaris360.yml) (Flatpak) and [`packaging/windows.ps1`](packaging/windows.ps1) (Windows). To contribute, by hand or with an AI agent, start with [AGENTS.md](AGENTS.md).
 
 </details>
+
+> [!NOTE]
+> Polaris360 is young. Copying is tested on every change, but not every game, cover or console has been tried.
 
 ## What it does not do
 

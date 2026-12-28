@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="docs/readme/banner.webp" width="100%" alt="Polaris360">
+<img src="docs/brand/icon.svg" width="96" alt="">
+
+# Polaris360
+
+Prepara tus propios juegos de Xbox 360 para una consola modificada con Aurora,<br>desde el enlace hasta el USB.
 
 <a href="README.md"><img src="docs/readme/lang-en.png" height="34" alt="English"></a> <a href="README.es.md"><img src="docs/readme/lang-es-on.png" height="34" alt="Español"></a>
-
-### Pega un enlace. Ten un USB listo para tu Xbox 360.
-
-Polaris360 descarga, extrae, convierte y copia tus propios juegos para una consola modificada con Aurora.<br>No hace falta que sepas de formatos, carpetas ni comandos.
 
 <a href="https://github.com/gabialonso/polaris360/releases/latest/download/Polaris360-Setup.exe"><img src="docs/readme/download-windows-es.png" height="48" alt="Descargar para Windows"></a> &nbsp; <a href="https://github.com/gabialonso/polaris360/releases/latest/download/polaris360-x86_64.flatpak"><img src="docs/readme/download-linux-es.png" height="48" alt="Descargar para Linux"></a>
 
@@ -14,41 +14,28 @@ Polaris360 descarga, extrae, convierte y copia tus propios juegos para una conso
 
 <br>
 
+<img src="docs/readme/steps-es.webp" width="100%" alt="1. Pega el enlace de tu juego. 2. Espera mientras descarga, extrae y convierte. 3. Copia el juego al USB. La app lo comprueba.">
+
+<br><br>
+
 <img src="docs/screenshots/queue.jpg" width="100%" alt="La lista de descargas, con el progreso de cada juego">
 
 </div>
 
-## Cómo funciona
+## Qué hace
 
-| | | |
-|:-:|---|---|
-| **1** | **Pega** | Un enlace de MediaFire, Pixeldrain, Internet Archive o directo. Si la descarga se corta, sigue desde ahí. |
-| **2** | **Espera** | Extrae ZIP, 7z y RAR, también en partes o con contraseña, identifica el juego y convierte la ISO si hace falta. |
-| **3** | **Copia** | Conecta un USB en FAT32, marca tus juegos y pulsa Copiar. Cada archivo va a su lugar y se vuelve a leer para comprobarlo. |
-| **4** | **Juega** | Expulsa el USB desde la app y conéctalo a tu consola. |
+- **Descarga** desde MediaFire, Pixeldrain, Internet Archive o un enlace directo, y sigue donde quedó si se corta.
+- **Extrae** ZIP, 7z y RAR, también en partes o con contraseña.
+- **Reconoce** el juego y lo convierte si hace falta.
+- **Copia** cada archivo a su lugar en un USB en FAT32 y lo vuelve a leer para comprobarlo.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/screenshots/usb.jpg" alt="Elegir el USB y los juegos"></td>
-<td width="50%"><img src="docs/screenshots/guide.jpg" alt="La guía incluida"></td>
-</tr>
-<tr>
-<td align="center">Mira qué cabe antes de copiar</td>
-<td align="center">Una guía dentro de la app (F1)</td>
-</tr>
-</table>
+## Copiar al USB
 
-<sub>Los juegos que se muestran son inventados.</sub>
+<img src="docs/screenshots/usb.jpg" width="100%" alt="Elegir el USB y los juegos">
 
-## Tus archivos están a salvo
+Marca tus juegos, mira si caben y pulsa Copiar. No se borra ni se reemplaza nada en el USB. Si lo sacas a mitad, conéctalo y copia de nuevo: los juegos que ya terminaron se conservan.
 
-- **No borra ni reemplaza nada** en el USB.
-- **Comprueba cada copia**: vuelve a leerla desde el USB. Si lo desconectas a mitad, conéctalo y copia de nuevo: lo que ya terminó se conserva.
-- **Nunca ofrece el disco del sistema** como destino.
-- **Rechaza los archivos sospechosos** que intentan escribir fuera de su carpeta.
-
-> [!NOTE]
-> Polaris360 es joven. La copia se prueba en cada cambio, pero no se han probado todos los juegos, carátulas ni consolas.
+La app incluye una guía (F1), en español y en inglés.
 
 ## Instalar
 
@@ -107,6 +94,9 @@ cargo build --release
 Los paquetes los crean [`packaging/io.github.gabialonso.polaris360.yml`](packaging/io.github.gabialonso.polaris360.yml) (Flatpak) y [`packaging/windows.ps1`](packaging/windows.ps1) (Windows). Para contribuir, a mano o con un agente de IA, empieza por [AGENTS.md](AGENTS.md).
 
 </details>
+
+> [!NOTE]
+> Polaris360 es joven. La copia se prueba en cada cambio, pero no se han probado todos los juegos, carátulas ni consolas.
 
 ## Lo que no hace
 

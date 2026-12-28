@@ -4,7 +4,7 @@
    Windows only. Each function is one traced step. A selector is a table with Id, Role (a UIA control
    type) and Name, which accepts `*`:
    
-     @{ Role = 'ListItem'; Name = 'Red Condor*' }
+     @{ Role = 'ListItem'; Name = 'Game 10*' }
    
    Elements are never looked for by coordinates.
    ============================================================================================ #>

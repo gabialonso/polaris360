@@ -11,8 +11,8 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'Harness.psm1') -Force
 
 $search = @{ Id = 'search'; Role = 'Edit' }
-$condor = @{ Role = 'ListItem'; Name = 'Red Condor*' }
-$first = @{ Role = 'ListItem'; Name = 'Gravel 40*' }
+$tenth = @{ Role = 'ListItem'; Name = 'Game 10*' }
+$first = @{ Role = 'ListItem'; Name = 'Game 01*' }
 $settings = @{ Id = 'section-4'; Name = 'Ajustes' }
 
 Start-UiTest 'demo' $Output
@@ -21,15 +21,15 @@ try {
     Start-UiApp (Resolve-Path $App) '--demo' (Join-Path $Output 'app.log')
     Wait-UiElement $first
 
-    Set-UiText $search 'condor'
-    Assert-UiElement $search @{ Text = 'condor' }
+    Set-UiText $search 'game 10'
+    Assert-UiElement $search @{ Text = 'game 10' }
     Wait-UiElement $first -Gone
-    Wait-UiElement $condor
+    Wait-UiElement $tenth
 
     Invoke-UiClick $settings
     Assert-UiElement $settings @{ Selected = $true }
     Wait-UiElement @{ Name = 'Carpeta de descarga' }
-    Wait-UiElement $condor -Gone
+    Wait-UiElement $tenth -Gone
     Stop-UiApp
 } catch {
     $failure = $_
