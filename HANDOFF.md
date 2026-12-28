@@ -1,21 +1,19 @@
 # Handoff
 
-State on 27 December 2026, for whoever continues. Read [AGENTS.md](AGENTS.md) first: it holds the rules, the map, the decisions and the commands. Update or delete this file as things change.
+State on 28 December 2026, for whoever continues. Read [AGENTS.md](AGENTS.md) first: it holds the rules, the map, the decisions and the commands. Update or delete this file as things change.
 
 ## Where it is
 
-- Latest version: **0.4.0**, Linux only, as a Flatpak in Releases. The RPM was dropped; 0.3.2 was the last one.
-- `main` is Linux as released, plus the first part of Windows. The rest of Windows is on the `windows` branch. What came after 0.4.0 is not released yet.
+- Latest version: **0.5.0**, a Flatpak for Linux and an installer for Windows, both in Releases. It is the first one for Windows.
+- `main` holds everything.
 - The Flatpak was tried on a real desktop: window, download, ZIP and RAR extraction, password prompt, `polaris360:` link, and a 34 MB copy to a real FAT32 USB drive.
+- Windows was only tried in GitHub's virtual computers; AGENTS.md says [with what and what differs there](AGENTS.md#windows).
 
-## Next: Windows
+## Next
 
-The owner wants the next release to carry the Windows `.exe`. On the `windows` branch the copy, the window and the installer work; AGENTS.md lists [what differs there](AGENTS.md#windows). To go on:
-
-1. Check that a drive Windows sees as USB is found and ejected, by a user who is not an administrator. The virtual disk of CI does not show it. The owner has a Windows computer but prefers that tests replace theirs where they can.
-2. Then the README, the changelog and the release, with the owner's approval.
-3. Tests for links, permissions, `PATH_MAX` and Ctrl+C run only on Linux.
-4. No real game or ISO has been tried on Windows, only made-up ones.
+1. Windows 10 or 11 with a real USB drive and a real game or ISO. The owner has a computer for it but prefers that tests replace theirs where they can.
+2. On Windows, choosing a cover picture has no test. Tests for links, permissions, `PATH_MAX` and Ctrl+C run only on Linux.
+3. The installer is not signed, so SmartScreen will probably warn.
 
 ## Later, if the owner asks
 

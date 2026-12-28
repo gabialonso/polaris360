@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-28
+
+### Added
+- **Windows 10 and 11**: an installer with aria2 and 7-Zip inside, which does not ask for an administrator. It does the same as on Linux: download, extract, convert, and copy to a FAT32 USB drive reading every file back. It also opens `polaris360:` links. It is not signed, so Windows may show a warning.
+
+### Changed
+- The README is in English and Spanish, with new pictures.
+
+### Fixed
+- Screen readers are told which section is selected.
+
 ## [0.4.0] — 2026-12-27
 
 ### Added
