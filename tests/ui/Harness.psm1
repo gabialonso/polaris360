@@ -102,11 +102,15 @@ function Start-UiApp([string]$Path, [string[]]$Arguments, [string]$ErrorLog, [in
         $script:App = Start-Process $Path $Arguments -PassThru -RedirectStandardError $ErrorLog
         # Without asking for it now, the exit code is not kept.
         $null = $script:App.Handle
-        $handle = Wait-For {
-            $script:App.Refresh()
-            if ($script:App.MainWindowHandle -ne [IntPtr]::Zero) { $script:App.MainWindowHandle }
+        # MainWindowHandle may give a hidden helper window.
+        $type = [Windows.Automation.AutomationElement]
+        $condition = [Windows.Automation.AndCondition]::new(
+            [Windows.Automation.PropertyCondition]::new($type::ProcessIdProperty, $script:App.Id),
+            [Windows.Automation.PropertyCondition]::new(
+                $type::ControlTypeProperty, [Windows.Automation.ControlType]::Window))
+        $script:Window = Wait-For {
+            $type::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $condition)
         } 'the app shows a window' $Seconds
-        $script:Window = [Windows.Automation.AutomationElement]::FromHandle($handle)
     }
 }
 
