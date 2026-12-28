@@ -118,7 +118,8 @@ function Get-Pattern($Element, $Pattern) {
    --------------------------------------------------------------------------------------------
    Its window is found by process and role, because MainWindowHandle may give a hidden helper. The handle
    of the process is read at the start, or its exit code would be lost. Only what was started here is
-   ever stopped.
+   ever stopped. The window is maximized so that the pictures show all of it: the screen of the runner
+   is smaller than its usual size.
    ============================================================================================ #>
 
 function Start-UiApp([string]$Path, [string[]]$Arguments, [string]$ErrorLog, [int]$Seconds = 30) {
@@ -133,6 +134,8 @@ function Start-UiApp([string]$Path, [string[]]$Arguments, [string]$ErrorLog, [in
         $script:Window = Wait-For {
             $type::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $condition)
         } 'the app shows a window' $Seconds
+        $pattern = Get-Pattern $script:Window ([Windows.Automation.WindowPattern])
+        $pattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Maximized)
     }
 }
 
