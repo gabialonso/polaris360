@@ -203,10 +203,11 @@ pub fn open_root(drive: &Drive) -> Result<Root> {
 /* =============================================================================================
  * Mounting and ejecting
  * ---------------------------------------------------------------------------------------------
- * Windows gives letters by itself. A USB drive is ejected whole, as "Safely Remove Hardware" does:
- * what is ejected is the parent of its disk, and Windows refuses while a file is open. For a card
- * or a virtual disk only the media is ejected. SAFETY: as above; the list of devices is released
- * before leaving, and the detail starts with the size Windows expects.
+ * Windows gives letters by itself. A USB drive is ejected whole, as "Safely Remove Hardware"
+ * does: what is ejected is the parent of its disk, and Windows refuses while a file is open.
+ * For a card or a virtual disk only the media is ejected: everything is written and it can be
+ * removed, but Windows may show it again while it is there. SAFETY: as above; the list of
+ * devices is released before leaving, and the detail starts with the size Windows expects.
  * =========================================================================================== */
 
 pub fn mount(drive: &Drive) -> Result<()> {

@@ -72,7 +72,7 @@ XDG_DATA_HOME=$(mktemp -d) cargo run --bin polaris360   # real app, empty queue
 
 The tests need `aria2c`, 7-Zip and `unar`. Use invented games for tests and screenshots.
 
-**Release** (after approval): set the version in `Cargo.toml` and `packaging/*.metainfo.xml`; date the changelog section; run `cargo update --workspace`; commit; push `main`; push the tag `vX.Y.Z`. CI builds the Flatpak and publishes the release.
+**Release** (after approval): set the version in `Cargo.toml` and `packaging/*.metainfo.xml`; date the changelog section; run `cargo update --workspace`; commit; push `main`; push the tag `vX.Y.Z`. CI builds the Flatpak and the installer, tries both and publishes them if everything passed.
 
 ## State
 
@@ -89,25 +89,17 @@ Not built: automatic covers, cover editor, macOS.
 
 ### Windows
 
-Everything compiles and passes its tests on Windows, but **the app cannot copy to USB there**, so there is nothing to publish yet. What is left:
+The app and its installer work there, but nothing is published yet. Still missing: finding and ejecting a drive that Windows sees as USB. CI copies to a virtual FAT32 disk, which uses the same file system driver but another way to be found and ejected.
 
-| Where | Linux only | On Windows |
-|---|---|---|
-| `usb/src/tree.rs` | `syncfs`, `sync_file_range`, `renameat2`, `/proc/self/fd`, `posix_fadvise` | Write-through or `FlushFileBuffers`, unbuffered read-back, rename that fails if the target exists |
-| `usb/src/linux.rs` | UDisks over D-Bus | Volume and SetupAPI calls: only removable FAT32 volumes, never the system disk |
-| `ui` | Portal file chooser, D-Bus single window and links | Native dialog, named pipe or mutex, link scheme in the registry |
-| Packaging | Flatpak | Installer that brings `aria2c` and 7-Zip (the official one also reads RAR) |
+What differs from Linux:
 
-What already differs there:
-
+- `usb/src/tree.rs` is shared; `tree/linux.rs` and `tree/windows.rs` hold how each system flushes, reads back and renames. On Windows, flushing the root folder of a FAT drive flushes the volume, and paths name the volume and not its letter.
+- `usb/src/windows.rs` offers only USB drives and removable media, never the disk Windows runs from. Debug builds also offer virtual disks, for the tests.
 - Archives with links are refused, and so are names that Windows reserves (`extract/src/system.rs`, `check_entries`).
 - `aria2c` gets no signal: its downloads are paused, which saves their progress, and then it is killed.
 - Without OpenGL 2, Slint draws the window by software.
-
-Suggested order: `usb`, with tests on a disposable drive; then the rest of the window; the installer last. Keep Linux green in every step.
-
-Until then, develop on Windows inside WSL2 (not tried yet). WSL2 does not see USB drives by itself.
+- The installer (`packaging/windows.ps1` and `windows.iss`) carries the official aria2 and 7-Zip, installs for one user and registers `polaris360:` links. It is not signed, so SmartScreen will probably warn.
 
 ### UI tests
 
-`tests/ui` operates the real window on Windows through UI Automation, in `ui-tests.yml`. `Trace.psm1` records the steps, `Harness.psm1` finds and presses elements, `demo.ps1` is the example. Every run leaves an artifact with `trace.json`, pictures before and after each step, and the tree of elements when one fails. Pictures show the whole desktop, never only the window. Find elements by `accessible-id`, or by role and name; never by coordinates.
+`tests/ui` operates the real window on Windows through UI Automation, in `ui-tests.yml`. `Trace.psm1` records the steps, `Harness.psm1` finds and presses elements, `demo.ps1` is the example and `installed.ps1` tries the installer in `ci.yml`. Every run leaves an artifact with `trace.json`, pictures before and after each step, and the tree of elements when one fails. Pictures show the whole desktop, never only the window. Find elements by `accessible-id`, or by role and name; never by coordinates.

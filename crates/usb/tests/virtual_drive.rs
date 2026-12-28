@@ -175,10 +175,10 @@ fn copies_survives_a_disconnection_and_ejects() {
     assert!(eject(&drive).is_err());
     drop(open);
     eject(&drive).unwrap();
-    let start = Instant::now();
-    while disk.drive().is_some() {
-        assert!(start.elapsed() < Duration::from_secs(15), "still there");
-        sleep(Duration::from_millis(200));
-    }
+    disk.detach();
+    disk.attach();
+    disk.wait();
+    assert!(fs::read(mount.join(game).join("exact.bin")).unwrap() == noise(4 << 20, 9));
+    disk.detach();
     let _ = fs::remove_dir_all(&dir);
 }

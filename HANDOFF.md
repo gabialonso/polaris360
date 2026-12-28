@@ -5,18 +5,17 @@ State on 27 December 2026, for whoever continues. Read [AGENTS.md](AGENTS.md) fi
 ## Where it is
 
 - Latest version: **0.4.0**, Linux only, as a Flatpak in Releases. The RPM was dropped; 0.3.2 was the last one.
-- `main` holds everything, for Linux and Windows. What came after 0.4.0 is not released yet.
+- `main` is Linux as released, plus the first part of Windows. The rest of Windows is on the `windows` branch. What came after 0.4.0 is not released yet.
 - The Flatpak was tried on a real desktop: window, download, ZIP and RAR extraction, password prompt, `polaris360:` link, and a 34 MB copy to a real FAT32 USB drive.
 
 ## Next: Windows
 
-The owner wants a Windows version, delivered as an `.exe`. Everything compiles there and passes its tests, and the window opens with `--demo`. AGENTS.md lists [what is left and in which order](AGENTS.md#windows). To go on:
+The owner wants the next release to carry the Windows `.exe`. On the `windows` branch the copy, the window and the installer work; AGENTS.md lists [what differs there](AGENTS.md#windows). To go on:
 
-1. The copy to USB is the delicate part. Nothing in it may overwrite, and every file has to be read back from the drive, not from memory. It needs a real Windows computer and a disposable USB drive: the owner has not said yet whether there is one.
-2. Keep one public function per task and put each system behind `cfg` inside its crate, as `crates/ui/src/portal.rs` does. Do not add a layer of traits for it.
+1. Check that a drive Windows sees as USB is found and ejected, by a user who is not an administrator. The virtual disk of CI does not show it. The owner has a Windows computer but prefers that tests replace theirs where they can.
+2. Then the README, the changelog and the release, with the owner's approval.
 3. Tests for links, permissions, `PATH_MAX` and Ctrl+C run only on Linux.
-4. No real download, archive or ISO has been tried on Windows, only the tests.
-5. Without a paid code signing certificate, SmartScreen will probably warn about the installer. Tell the owner before deciding anything.
+4. No real game or ISO has been tried on Windows, only made-up ones.
 
 ## Later, if the owner asks
 
