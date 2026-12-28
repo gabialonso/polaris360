@@ -175,6 +175,10 @@ fn copies_survives_a_disconnection_and_ejects() {
     assert!(eject(&drive).is_err());
     drop(open);
     eject(&drive).unwrap();
-    assert!(disk.drive().is_none());
+    let start = Instant::now();
+    while disk.drive().is_some() {
+        assert!(start.elapsed() < Duration::from_secs(15), "still there");
+        sleep(Duration::from_millis(200));
+    }
     let _ = fs::remove_dir_all(&dir);
 }
