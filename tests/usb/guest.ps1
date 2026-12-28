@@ -2,7 +2,8 @@
    Copying to a USB drive, as a user would
    --------------------------------------------------------------------------------------------
    Runs inside the virtual computer, as a user who is not an administrator, with the installed app. The
-   drive is pulled out during the copy, plugged in again, and in the end ejected from the app.
+   drive is pulled out during the copy, plugged in again and ejected from the app. Then another drive
+   gets the same game without being pulled out.
    ============================================================================================ #>
 
 param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Output)
@@ -40,7 +41,7 @@ try {
     Invoke-UiClick @{ Id = 'section-3'; Name = 'Copiar al USB' }
     Wait-UiElement @{ Name = 'Conecta un USB' }
 
-    Invoke-Step 'plug' 'USB drive' { Send-Host 'plug' }
+    Invoke-Step 'plug' 'USB drive' { Send-Host 'plug/pulled' }
     Wait-UiElement $drive -Seconds 60
     Invoke-UiClick @{ Role = 'CheckBox'; Name = 'Seleccionar todo' }
     Invoke-UiClick $copy
@@ -52,7 +53,23 @@ try {
     Wait-UiElement @{ Name = 'Map: El USB se desconectó*' } -Seconds 60
     Wait-UiElement $drive -Gone -Seconds 30
 
-    Invoke-Step 'plug' 'USB drive, again' { Send-Host 'plug' }
+    Invoke-Step 'plug' 'USB drive, again' { Send-Host 'plug/pulled' }
+    Wait-UiElement $drive -Seconds 60
+    Invoke-UiClick $copy
+    Wait-UiElement @{ Name = 'Listo: 1 juego copiado y verificado' } -Seconds 180
+
+    Invoke-UiClick @{ Role = 'Button'; Name = 'Expulsar' }
+    Wait-UiElement @{ Name = 'Ya puedes sacar el USB' } -Seconds 30
+    Wait-UiElement $drive -Gone -Seconds 30
+    Invoke-Step 'assert' 'Windows let the drive go' {
+        if (Get-Stick) { throw 'the drive is still there' }
+    }
+
+    Invoke-Step 'plug' 'another USB drive' {
+        Send-Host 'pull'
+        Start-Sleep 3
+        Send-Host 'plug/fresh'
+    }
     Wait-UiElement $drive -Seconds 60
     Invoke-UiClick $copy
     Wait-UiElement @{ Name = 'Listo: 1 juego copiado y verificado' } -Seconds 180

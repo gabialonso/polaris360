@@ -28,15 +28,15 @@ args.add_argument("--out", type=pathlib.Path, required=True)
 args.add_argument("--minutes", type=int, default=25)
 args = args.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
-stick = args.out / "stick.img"
+sticks = {name: args.out / f"{name}.img" for name in ("pulled", "fresh")}
 control = args.out / "qmp.sock"
 done = threading.Event()
 
 # ============================================================================================
-# The game and the drive
+# The game and the drives
 # --------------------------------------------------------------------------------------------
-# A made-up package with the header Polaris360 recognizes and noise after it. The drive has one FAT32
-# partition, as they are sold.
+# A made-up package with the header Polaris360 recognizes and noise after it. Each drive has one FAT32
+# partition, as they are sold. One is pulled out during a copy and the other never is.
 # ============================================================================================
 
 noise = b"".join(hashlib.sha256(i.to_bytes(4, "big")).digest() for i in range(1 << 15))
@@ -50,10 +50,12 @@ game[0x411:0x417] = b"\0M\0a\0p"
 with zipfile.ZipFile(args.share / "map.zip", "w") as archive:
     archive.writestr("map", bytes(game))
 
-with open(stick, "wb") as image:
-    image.truncate(3 << 30)
-subprocess.run(["sfdisk", "-q", stick], input=b"start=2048, type=c\n", check=True)
-subprocess.run(["mkfs.vfat", "-F", "32", "-n", "POLARIS", "--offset", "2048", stick], check=True)
+for name, serial in (("pulled", "36000001"), ("fresh", "36000002")):
+    with open(sticks[name], "wb") as image:
+        image.truncate(3 << 30)
+    subprocess.run(["sfdisk", "-q", sticks[name]], input=b"start=2048, type=c\n", check=True)
+    subprocess.run(["mkfs.vfat", "-F", "32", "-n", "POLARIS", "-i", serial, "--offset", "2048", sticks[name]],
+                   check=True)
 
 # ============================================================================================
 # The virtual computer
@@ -93,13 +95,13 @@ def ask(command, **arguments):
 
 ask("qmp_capabilities")
 ask("object-add", **{"qom-type": "throttle-group", "id": "slow", "limits": {"bps-write": 12 << 20}})
-ask("blockdev-add", **{"driver": "throttle", "node-name": "stick", "throttle-group": "slow",
-                       "file": {"driver": "raw", "file": {"driver": "file", "filename": str(stick)}}})
+for name, image in sticks.items():
+    ask("blockdev-add", **{"driver": "throttle", "node-name": name, "throttle-group": "slow",
+                           "file": {"driver": "raw", "file": {"driver": "file", "filename": str(image)}}})
 
 
-def plug():
-    ask("device_add", driver="usb-storage", bus="usb.0", id="stick", drive="stick", removable=True,
-        serial="POLARIS360")
+def plug(name):
+    ask("device_add", driver="usb-storage", bus="usb.0", id="stick", drive=name, removable=True, serial=name)
 
 
 def pull():
@@ -120,8 +122,8 @@ class Requests(http.server.SimpleHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         status = 200
         try:
-            if self.path == "/plug":
-                plug()
+            if self.path in ("/plug/pulled", "/plug/fresh"):
+                plug(self.path.rpartition("/")[2])
             elif self.path == "/pull":
                 pull()
             elif self.path == "/results":
@@ -153,20 +155,28 @@ if not finished:
     raise SystemExit(1)
 
 # ============================================================================================
-# What was left on the drive
+# What was left on the drives
 # --------------------------------------------------------------------------------------------
-# Read with other tools and another system than the one that wrote it.
+# Read with other tools and another system than the one that wrote it. Pulling a drive out leaves a
+# mark that says so, which Windows keeps until the drive is repaired. That mark is the only thing
+# forgiven, and only on the drive that was pulled out.
 # ============================================================================================
 
-partition = f"{stick}@@1M"
-subprocess.run(["mdir", "-/", "-b", "-i", partition, "::"], check=True)
-copied = subprocess.run(
-    ["mtype", "-i", partition, "::/Content/0000000000000000/FFED0001/00000002/map"],
-    capture_output=True, check=True).stdout
-assert copied == game, "the game on the drive is not the one that was downloaded"
-with open(stick, "rb") as image, open(args.out / "partition.img", "wb") as volume:
-    image.seek(1 << 20)
-    while block := image.read(4 << 20):
-        volume.write(block)
-subprocess.run(["fsck.vfat", "-n", args.out / "partition.img"], check=True)
-print("the drive holds the same game and has no errors")
+for name, image in sticks.items():
+    partition = f"{image}@@1M"
+    subprocess.run(["mdir", "-/", "-b", "-i", partition, "::"], check=True)
+    copied = subprocess.run(
+        ["mtype", "-i", partition, "::/Content/0000000000000000/FFED0001/00000002/map"],
+        capture_output=True, check=True).stdout
+    assert copied == game, f"{name}: the game on the drive is not the one that was downloaded"
+    with open(image, "r+b") as drive:
+        drive.seek((1 << 20) + 65)
+        mark = drive.read(1)[0]
+        print(f"{name}: marked as not ejected: {bool(mark & 1)}", flush=True)
+        if name == "pulled":
+            drive.seek(-1, 1)
+            drive.write(bytes([mark & ~1]))
+    whole = args.out / "partition.img"
+    subprocess.run(["dd", f"if={image}", f"of={whole}", "bs=1M", "skip=1", "conv=sparse", "status=none"], check=True)
+    subprocess.run(["fsck.vfat", "-n", whole], check=True)
+    print(f"{name}: the drive holds the same game and has no errors", flush=True)
