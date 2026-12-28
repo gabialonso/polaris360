@@ -5,17 +5,17 @@ State on 27 December 2026, for whoever continues. Read [AGENTS.md](AGENTS.md) fi
 ## Where it is
 
 - Latest version: **0.4.0**, Linux only, as a Flatpak in Releases. The RPM was dropped; 0.3.2 was the last one.
-- `main` holds everything that is published. The only pending branch is `windows`, described below.
+- `main` holds everything, for Linux and Windows. What came after 0.4.0 is not released yet.
 - The Flatpak was tried on a real desktop: window, download, ZIP and RAR extraction, password prompt, `polaris360:` link, and a 34 MB copy to a real FAT32 USB drive.
 
 ## Next: Windows
 
-The owner wants a Windows version, delivered as an `.exe`. The first stage is on the `windows` branch: `polaris-xbox`, `polaris-aurora` and `polaris-resolvers` build and pass their tests on `windows-latest`. AGENTS.md lists [what is left and in which order](AGENTS.md#windows). To go on:
+The owner wants a Windows version, delivered as an `.exe`. Everything compiles there and passes its tests, and the window opens with `--demo`. AGENTS.md lists [what is left and in which order](AGENTS.md#windows). To go on:
 
-1. Port `extract`, `download`, `core` and `cli`, and add each one to `CRATES` in the `windows` job of `.github/workflows/ci.yml`. Tests for links, permissions and `PATH_MAX` run only on Linux.
+1. The copy to USB is the delicate part. Nothing in it may overwrite, and every file has to be read back from the drive, not from memory. It needs a real Windows computer and a disposable USB drive: the owner has not said yet whether there is one.
 2. Keep one public function per task and put each system behind `cfg` inside its crate, as `crates/ui/src/portal.rs` does. Do not add a layer of traits for it.
-3. In `crates/extract`, RAR already works with only the official 7-Zip. Windows can carry `7zz.exe` or `7z.exe`; the code looks for a file named exactly `7zz` in `PATH`, which has to change there.
-4. The copy to USB is the delicate part. Nothing in it may overwrite, and every file has to be read back from the drive, not from memory. It needs a real Windows computer and a disposable USB drive.
+3. Tests for links, permissions, `PATH_MAX` and Ctrl+C run only on Linux.
+4. No real download, archive or ISO has been tried on Windows, only the tests.
 5. Without a paid code signing certificate, SmartScreen will probably warn about the installer. Tell the owner before deciding anything.
 
 ## Later, if the owner asks

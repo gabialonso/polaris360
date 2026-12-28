@@ -8,10 +8,13 @@ links → download → extract → detect → convert → cover → verified cop
 ## Rules
 
 - Everything in the repository is in English: code, comments, docs, commits. The app speaks Spanish (default) and English. The CLI speaks Spanish.
+- Comments are only dividers: a multi-line block with a title and what the section does at a high level, why it is so, and its known limits. No comments on single lines, inside functions or as loose paragraphs, and no divider with only a title. Names and structure explain the rest. Unsafe code states why it is sound in the divider of its section.
+- Indentation is what `cargo fmt` gives for Rust and `slint-lsp format -i crates/ui/ui/*.slint` for Slint.
 - It has to work before it looks good. Try the real window from end to end before calling something done.
 - Do not guess formats (`.asset`, STFS, GOD): read the reference code and check against real files.
 - Never format a drive. Never delete or overwrite anything on one.
 - Never commit game files, real covers, personal paths, real download links, console keys or NAND dumps.
+- Commits carry no `Co-Authored-By` or other attribution line.
 - Before adding a crate, check its version, maintenance and license. The project is GPL-3.0-only.
 - Out of scope: bypassing captchas, waits or paid accounts; game catalogs, search, or lists of sources. Web pages can offer links through `polaris360:`; the app ships with none.
 - No Microsoft logos, sounds or images. The only Microsoft font is Selawik (OFL 1.1), unmodified and with its license.
@@ -86,20 +89,25 @@ Not built: automatic covers, cover editor, macOS.
 
 ### Windows
 
-**The app does not compile on Windows yet.** `xbox`, `aurora` and `resolvers` do: the `windows` job in CI builds and tests them. The other crates use `std::os::unix` or `nix` without a `cfg`. What is left to replace:
+Everything compiles and passes its tests on Windows, but **the app cannot copy to USB there**, so there is nothing to publish yet. What is left:
 
 | Where | Linux only | On Windows |
 |---|---|---|
 | `usb/src/tree.rs` | `syncfs`, `sync_file_range`, `renameat2`, `/proc/self/fd`, `posix_fadvise` | Write-through or `FlushFileBuffers`, unbuffered read-back, rename that fails if the target exists |
-| `usb/src/lib.rs` | UDisks over D-Bus | Volume and SetupAPI calls: only removable FAT32 volumes, never the system disk |
-| `extract` | Unix permissions, `statvfs`, paths as bytes | `GetDiskFreeSpaceExW`; also reject reserved names, `:` and trailing dots |
-| `core` | `/proc/thread-self`, `kill`, file modes, `XDG_DATA_HOME` | Job objects to stop child programs, `%LOCALAPPDATA%` |
-| `download` | `kill`, `/dev/urandom`, `os::unix` | Child handle, a random source such as `getrandom` |
-| `core/src/copy.rs` | `FileExt::read_exact_at` | `FileExt::seek_read` (it moves the cursor), as in `xbox/src/xdvdfs.rs` |
-| `ui` | Portal file chooser, D-Bus single window and links, `xdg-open` | Native dialog, named pipe or mutex, link scheme in the registry, `ShellExecute` |
-| `cli` | `/dev/tty`, `stty` | Console API |
+| `usb/src/linux.rs` | UDisks over D-Bus | Volume and SetupAPI calls: only removable FAT32 volumes, never the system disk |
+| `ui` | Portal file chooser, D-Bus single window and links | Native dialog, named pipe or mutex, link scheme in the registry |
 | Packaging | Flatpak | Installer that brings `aria2c` and 7-Zip (the official one also reads RAR) |
 
-Suggested order: `extract`, `download`, `core` and `cli`, adding each one to the `windows` job; then `usb`, with tests on a disposable drive; the window last. Keep Linux green in every step.
+What already differs there:
+
+- Archives with links are refused, and so are names that Windows reserves (`extract/src/system.rs`, `check_entries`).
+- `aria2c` gets no signal: its downloads are paused, which saves their progress, and then it is killed.
+- Without OpenGL 2, Slint draws the window by software.
+
+Suggested order: `usb`, with tests on a disposable drive; then the rest of the window; the installer last. Keep Linux green in every step.
 
 Until then, develop on Windows inside WSL2 (not tried yet). WSL2 does not see USB drives by itself.
+
+### UI tests
+
+`tests/ui` operates the real window on Windows through UI Automation, in `ui-tests.yml`. `Trace.psm1` records the steps, `Harness.psm1` finds and presses elements, `demo.ps1` is the example. Every run leaves an artifact with `trace.json`, pictures before and after each step, and the tree of elements when one fails. Pictures show the whole desktop, never only the window. Find elements by `accessible-id`, or by role and name; never by coordinates.
