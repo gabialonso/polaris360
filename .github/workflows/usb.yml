@@ -1,0 +1,76 @@
+# ============================================================================================
+# USB drive on Windows
+# --------------------------------------------------------------------------------------------
+# The installer on a real Windows with an emulated USB drive: finding it, copying, pulling it out halfway
+# and ejecting it. Windows is the evaluation image that Microsoft offers for tests. It is a 10 GB
+# download, so this only runs when something about drives changes or when asked for.
+# ============================================================================================
+
+name: USB
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/usb.yml
+      - crates/usb/**
+      - tests/usb/**
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: ./packaging/windows.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: target/installer/Polaris360-Setup.exe
+
+  drive:
+    needs: installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      WORK: /mnt/polaris
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          df -h / /mnt
+          sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils mtools dosfstools ntfs-3g aria2
+          sudo chmod 666 /dev/kvm
+          sudo mkdir -p $WORK && sudo chown $USER $WORK && mkdir $WORK/share
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: /mnt/polaris/share
+      - run: |
+          curl -fsSL -o $WORK/share/pwsh.zip https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip
+          (cd tests && zip -qr $WORK/share/tests.zip ui usb)
+          cp tests/usb/start.ps1 $WORK/share/
+          aria2c -x8 -s8 --console-log-level=warn --summary-interval=30 -d $WORK -o windows.vhd 'https://go.microsoft.com/fwlink/p/?linkid=2195166&clcid=0x409&culture=en-us&country=us'
+      - run: |
+          qemu-img create -q -f qcow2 -b $WORK/windows.vhd -F vpc $WORK/windows.qcow2
+          sudo modprobe nbd max_part=8
+          sudo qemu-nbd -c /dev/nbd0 $WORK/windows.qcow2
+          sleep 3
+          sudo lsblk -o NAME,SIZE,FSTYPE,LABEL /dev/nbd0
+          part=$(sudo lsblk -lnbo NAME,SIZE,FSTYPE /dev/nbd0 | awk '$3=="ntfs" {print $2, $1}' | sort -n | tail -1 | cut -d' ' -f2)
+          mkdir $WORK/c && sudo ntfs-3g /dev/$part $WORK/c
+          sudo mkdir -p $WORK/c/Windows/Panther
+          sudo cp tests/usb/unattend.xml $WORK/c/Windows/Panther/unattend.xml
+          sudo cp tests/usb/start.cmd "$WORK/c/ProgramData/Microsoft/Windows/Start Menu/Programs/StartUp/polaris-test.cmd"
+          sudo umount $WORK/c && sudo qemu-nbd -d /dev/nbd0
+          sudo chown $USER $WORK/windows.qcow2
+      - run: python3 tests/usb/host.py --windows $WORK/windows.qcow2 --share $WORK/share --out $WORK/out
+      - if: always()
+        run: cd $WORK/out && if [ -f results.zip ]; then unzip -q results.zip -d results; cat results/trace.json; fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: usb-test
+          path: |
+            /mnt/polaris/out/results
+            /mnt/polaris/out/screen.png
