@@ -6,6 +6,7 @@
  * =========================================================================================== */
 
 use super::*;
+use crate::{check, copy};
 
 const DISK: &str = "/org/freedesktop/UDisks2/drives/Stick";
 

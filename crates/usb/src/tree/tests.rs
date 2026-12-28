@@ -4,13 +4,25 @@
  * Each test folder has `src/` and `usb/` and deletes itself. A failure at any step names the
  * file, keeps what was finished and leaves no temporary files; a drive that goes away never
  * makes the copy write to what replaces it. A file with other contents and the same size is
- * only caught by `copy`, before it writes the rest.
+ * only caught by `copy`, before it writes the rest. Windows does not let a test move an open
+ * folder or create bad names: there `tests/virtual_drive.rs` disconnects a drive.
  * =========================================================================================== */
 
 use super::*;
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
 
 struct Dir(PathBuf);
+
+#[cfg(unix)]
+fn open(path: &Path) -> Root {
+    Root::new(File::open(path).unwrap())
+}
+
+#[cfg(windows)]
+fn open(path: &Path) -> Root {
+    Root::open(path).unwrap()
+}
 
 impl Dir {
     fn new(name: &str) -> Self {
@@ -46,11 +58,7 @@ impl Dir {
     }
 
     fn copy(&self, progress: &mut dyn FnMut(Progress) -> bool) -> Result<()> {
-        copy(
-            &self.items(),
-            &File::open(self.path("usb")).unwrap(),
-            progress,
-        )
+        copy(&self.items(), &open(&self.path("usb")), progress)
     }
 
     fn assert_copied(&self) {
@@ -101,7 +109,7 @@ fn single_file() {
     let dir = Dir::new("file");
     let (items, problems) = scan(&dir.path("src/a.bin"), Path::new("x/b.bin")).unwrap();
     assert_eq!(problems, [""; 0]);
-    let usb = File::open(dir.path("usb")).unwrap();
+    let usb = open(&dir.path("usb"));
     copy(&items, &usb, &mut |_| true).unwrap();
     assert_eq!(
         fs::metadata(dir.path("usb/x/b.bin")).unwrap().len(),
@@ -194,6 +202,7 @@ fn leftover_of_a_cut_copy_is_redone_and_others_are_kept() {
     dir.assert_copied();
 }
 
+#[cfg(unix)]
 #[test]
 fn drive_gone_midway_never_writes_to_what_replaces_it() {
     let dir = Dir::new("disconnect");
@@ -238,6 +247,7 @@ fn corruption_is_detected() {
     assert!(!dir.path("usb/Content/game/a.bin").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn rejects_bad_names() {
     let dir = Dir::new("names");

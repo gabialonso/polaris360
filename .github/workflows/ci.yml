@@ -2,7 +2,7 @@
 # Checks and packages
 # --------------------------------------------------------------------------------------------
 # Linux and Windows run the same checks. The Windows runner already has 7-Zip; aria2 is the official
-# one, pinned by its checksum. Every push also builds the Flatpak and installs it, to see that it is
+# one, pinned by its checksum. A virtual FAT32 disk stands there for the USB drive. Every push also builds the Flatpak and installs it, to see that it is
 # complete; a version tag publishes it.
 # ============================================================================================
 
@@ -38,6 +38,8 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
+      - run: cargo test -p polaris-usb --locked --test virtual_drive -- --ignored --nocapture
+
   flatpak:
     runs-on: ubuntu-latest
     permissions:

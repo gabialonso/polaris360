@@ -3719,6 +3719,7 @@ dependencies = [
  "nix 0.32.0",
  "serde",
  "sha1",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 

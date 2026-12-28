@@ -3,26 +3,28 @@
  * ---------------------------------------------------------------------------------------------
  * Walks, checks and copies a tree into a folder that is already open. Nothing is overwritten:
  * every file is written under a temporary name, flushed, read back from the drive, compared and
- * only then renamed.
+ * only then renamed. The steps are the same everywhere; `system` holds how each system flushes,
+ * reads back and renames.
  * =========================================================================================== */
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
-use nix::fcntl::{AT_FDCWD, PosixFadviseAdvice, RenameFlags, posix_fadvise as fadvise, renameat2};
-use nix::libc;
-use nix::sys::statvfs::fstatvfs;
-use nix::unistd::syncfs;
 use sha1::{Digest, Sha1};
 
 use crate::Progress;
+
+#[cfg_attr(target_os = "linux", path = "tree/linux.rs")]
+#[cfg_attr(windows, path = "tree/windows.rs")]
+mod system;
+use system::Reader;
+pub use system::Root;
 
 /* =============================================================================================
  * Limits
@@ -124,14 +126,10 @@ fn walk(from: &Path, to: &Path, items: &mut Vec<Item>, problems: &mut Vec<String
 /* =============================================================================================
  * Checking the drive
  * ---------------------------------------------------------------------------------------------
- * Its paths go through the open folder, so that if the drive goes away they never lead to what
- * replaces it. The space counts whole clusters and up to 5 entries of 32 bytes per name, and
+ * Its paths belong to the open drive, so that if it goes away they never lead to what replaces
+ * it. The space counts whole clusters and up to 5 entries of 32 bytes per name, and
  * what an interrupted copy left is deleted before writing.
  * =========================================================================================== */
-
-fn path(root: &File) -> PathBuf {
-    format!("/proc/self/fd/{}", root.as_raw_fd()).into()
-}
 
 fn len(path: &Path) -> Result<Option<u64>> {
     match path.symlink_metadata() {
@@ -142,15 +140,9 @@ fn len(path: &Path) -> Result<Option<u64>> {
     }
 }
 
-pub fn check(items: &[Item], root: &File) -> Result<Vec<String>> {
-    let stat = fstatvfs(root).context("could not get the free space")?;
-    let cluster = stat.fragment_size();
-    check_with(
-        items,
-        &path(root),
-        stat.blocks_available() * cluster,
-        cluster,
-    )
+pub fn check(items: &[Item], root: &Root) -> Result<Vec<String>> {
+    let (free, cluster) = root.space().context("could not get the free space")?;
+    check_with(items, root.path(), free, cluster)
 }
 
 fn check_with(items: &[Item], root: &Path, free: u64, cluster: u64) -> Result<Vec<String>> {
@@ -226,8 +218,8 @@ impl Meter<'_> {
     }
 }
 
-pub fn copy(items: &[Item], root: &File, progress: &mut dyn FnMut(Progress) -> bool) -> Result<()> {
-    let base = path(root);
+pub fn copy(items: &[Item], root: &Root, progress: &mut dyn FnMut(Progress) -> bool) -> Result<()> {
+    let base = root.path();
     let mut meter = Meter {
         halves: 0,
         total: items.iter().map(|i| i.size).sum(),
@@ -265,11 +257,10 @@ pub fn copy(items: &[Item], root: &File, progress: &mut dyn FnMut(Progress) -> b
         });
         let len = full.unwrap_or(files.len()).clamp(1, BATCH_FILES);
         let (batch, rest) = files.split_at(len.min(files.len()));
-        copy_batch(batch, root, &base, &mut meter)?;
+        copy_batch(batch, root, &mut meter)?;
         files = rest;
     }
-    syncfs(root).context("could not sync the drive")?;
-    root.sync_all().context("could not sync the root folder")
+    root.settle().context("could not sync the drive")
 }
 
 /* =============================================================================================
@@ -282,15 +273,18 @@ pub fn copy(items: &[Item], root: &File, progress: &mut dyn FnMut(Progress) -> b
  * emptied first, because closing would write what is still in memory.
  * =========================================================================================== */
 
-fn copy_batch(batch: &[&Item], root: &File, base: &Path, meter: &mut Meter) -> Result<()> {
-    let parts: Vec<_> = batch.iter().map(|item| base.join(part(item))).collect();
+fn copy_batch(batch: &[&Item], root: &Root, meter: &mut Meter) -> Result<()> {
+    let parts: Vec<_> = batch
+        .iter()
+        .map(|item| root.path().join(part(item)))
+        .collect();
     for part in &parts {
         match fs::remove_file(part) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
             _ => {}
         }
     }
-    let result = write_batch(batch, &parts, root, base, meter);
+    let result = write_batch(batch, &parts, root, meter);
     if result.is_err() {
         for part in &parts {
             let _ = fs::remove_file(part);
@@ -299,13 +293,7 @@ fn copy_batch(batch: &[&Item], root: &File, base: &Path, meter: &mut Meter) -> R
     result
 }
 
-fn write_batch(
-    batch: &[&Item],
-    parts: &[PathBuf],
-    root: &File,
-    base: &Path,
-    meter: &mut Meter,
-) -> Result<()> {
+fn write_batch(batch: &[&Item], parts: &[PathBuf], root: &Root, meter: &mut Meter) -> Result<()> {
     let context = |item: &Item| format!("could not copy {}", item.to.display());
     let (mut files, mut hashes) = (Vec::new(), Vec::new());
     let mut fill = || {
@@ -321,12 +309,12 @@ fn write_batch(
         for (item, file) in batch.iter().zip(&files) {
             for start in (0..item.size).step_by(BLOCK as usize) {
                 let len = BLOCK.min(item.size - start);
-                flush(file, start, len)
+                system::flush(file, start, len)
                     .and_then(|()| meter.tick(len as usize, 1, false))
                     .with_context(|| context(item))?;
             }
         }
-        Ok(syncfs(root)?)
+        root.sync()
     };
     let filled: Result<()> = fill();
     thread::scope(|scope| {
@@ -343,8 +331,7 @@ fn write_batch(
     for ((item, part), hash) in batch.iter().zip(parts).zip(hashes) {
         verify(part, hash, meter)
             .and_then(|()| {
-                let to = base.join(&item.to);
-                renameat2(AT_FDCWD, part, AT_FDCWD, &to, RenameFlags::RENAME_NOREPLACE)
+                system::rename_new(part, &root.path().join(&item.to))
                     .context("could not rename to the final name")
             })
             .with_context(|| context(item))?;
@@ -357,12 +344,12 @@ fn write_batch(
  * ---------------------------------------------------------------------------------------------
  * Reads and writes at the same time, so that neither disk waits for the other. Each block
  * starts on its way to the drive while the one before it ends; otherwise the speed would be
- * that of the cache. SAFETY: the descriptor is open and the call takes no pointers.
+ * that of the cache.
  * =========================================================================================== */
 
 fn write(item: &Item, part: &Path, mut meter: Option<&mut Meter>) -> Result<(File, Hash)> {
     let mut src = File::open(&item.from)?;
-    let mut out = File::create_new(part)?;
+    let mut out = system::create(part, item.size, meter.is_some())?;
     let mut size = 0;
     let hash = thread::scope(|scope| {
         let (send, blocks) = mpsc::sync_channel::<io::Result<Vec<u8>>>(2);
@@ -388,7 +375,7 @@ fn write(item: &Item, part: &Path, mut meter: Option<&mut Meter>) -> Result<(Fil
             ensure!(size <= item.size, "the source changed during the copy");
             out.write_all(&block)?;
             if let Some(meter) = &mut meter {
-                flush(&out, start, block.len() as u64)?;
+                system::flush(&out, start, block.len() as u64)?;
                 meter.tick(block.len(), 1, false)?;
             }
         }
@@ -398,34 +385,18 @@ fn write(item: &Item, part: &Path, mut meter: Option<&mut Meter>) -> Result<(Fil
     Ok((out, hash))
 }
 
-fn flush(file: &File, start: u64, len: u64) -> Result<()> {
-    let sync = |start: u64, len: u64, flags| {
-        let result =
-            unsafe { libc::sync_file_range(file.as_raw_fd(), start as i64, len as i64, flags) };
-        nix::errno::Errno::result(result).map(drop)
-    };
-    sync(start, len, libc::SYNC_FILE_RANGE_WRITE)?;
-    if let Some(before) = start.checked_sub(BLOCK) {
-        let wait = libc::SYNC_FILE_RANGE_WAIT_BEFORE
-            | libc::SYNC_FILE_RANGE_WRITE
-            | libc::SYNC_FILE_RANGE_WAIT_AFTER;
-        sync(before, BLOCK, wait)?;
-    }
-    Ok(())
-}
-
 /* =============================================================================================
  * Reading back
  * ---------------------------------------------------------------------------------------------
- * From the drive and not from memory. DONTNEED is a request: Linux drops the pages already
- * written but does not guarantee it, and it does not reach the internal cache of the drive.
+ * From the drive and not from memory, as far as each system allows. No system reaches the
+ * internal cache of the drive.
  * =========================================================================================== */
 
 fn verify(part: &Path, expected: Hash, meter: &mut Meter) -> Result<()> {
-    let mut written = uncached(File::open(part)?)?;
+    let mut written = Reader::open(part)?;
     let mut hash = Sha1::new();
     let mut buf = Vec::new();
-    while read(&mut written, &mut buf)? {
+    while written.read(&mut buf)? {
         hash.update(&buf);
         meter.tick(buf.len(), 1, true)?;
     }
@@ -435,29 +406,16 @@ fn verify(part: &Path, expected: Hash, meter: &mut Meter) -> Result<()> {
     Ok(())
 }
 
-fn uncached(file: File) -> Result<File> {
-    fadvise(&file, 0, 0, PosixFadviseAdvice::POSIX_FADV_DONTNEED)?;
-    fadvise(
-        &file,
-        0,
-        BLOCK as i64,
-        PosixFadviseAdvice::POSIX_FADV_WILLNEED,
-    )?;
-    Ok(file)
-}
-
 fn read(file: &mut File, buf: &mut Vec<u8>) -> io::Result<bool> {
     buf.clear();
     Ok(file.take(BLOCK).read_to_end(buf)? > 0)
 }
 
 fn same(src: &Path, dest: &Path, meter: &mut Meter) -> Result<bool> {
-    let (mut src, mut dest) = (File::open(src)?, File::open(dest)?);
-    dest.sync_data()?;
-    dest = uncached(dest)?;
+    let (mut src, mut dest) = (File::open(src)?, Reader::synced(dest)?);
     let (mut a, mut b) = (Vec::new(), Vec::new());
     loop {
-        let more = read(&mut dest, &mut b)?;
+        let more = dest.read(&mut b)?;
         read(&mut src, &mut a)?;
         if a != b {
             return Ok(false);

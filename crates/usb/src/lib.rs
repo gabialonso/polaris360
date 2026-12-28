@@ -6,17 +6,16 @@
  * progress is complete only once everything is verified.
  * =========================================================================================== */
 
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
+#[cfg_attr(target_os = "linux", path = "linux.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod system;
 mod tree;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
-pub use linux::{check, copy, drives, eject, mount};
-#[cfg(not(target_os = "linux"))]
-pub use missing::{copy, drives, eject, mount};
+use anyhow::{Context, Result, ensure};
+
+pub use system::{drives, eject, mount};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drive {
@@ -38,32 +37,78 @@ pub struct Progress {
 }
 
 /* =============================================================================================
- * Systems without a copy yet
+ * Copying
  * ---------------------------------------------------------------------------------------------
- * No drive is offered, so nothing can be written.
+ * The drive is looked for again and checked before writing. Another with the same device, label
+ * and size looks identical. A file already there with the same size is compared before anything
+ * is written: skipped if it matches, an error if not. An interrupted copy is resumed by calling
+ * it again.
  * =========================================================================================== */
 
-#[cfg(not(target_os = "linux"))]
-mod missing {
-    use std::path::Path;
-
-    use anyhow::{Result, bail};
-
-    use crate::{Drive, Progress};
-
-    pub fn drives() -> Result<Vec<Drive>> {
-        Ok(Vec::new())
+impl Drive {
+    fn is(&self, other: &Drive) -> bool {
+        self.device == other.device && self.label == other.label && self.size == other.size
     }
 
-    pub fn copy(_: &Path, _: &Drive, _: &Path, _: &mut dyn FnMut(Progress) -> bool) -> Result<()> {
-        bail!("copying to USB is not available on this system yet")
+    fn gone(&self) -> String {
+        format!("{} is no longer connected or has changed", self.device)
     }
 
-    pub fn mount(_: &Drive) -> Result<()> {
-        bail!("USB drives are not available on this system yet")
+    fn writable(&self, before: &Drive) -> Result<&Path> {
+        ensure!(
+            matches!(self.fs.as_str(), "FAT32" | "vfat"),
+            "{} is not FAT32 (it is {})",
+            self.device,
+            if self.fs.is_empty() {
+                "unknown"
+            } else {
+                &self.fs
+            }
+        );
+        let mount = self
+            .mount
+            .as_deref()
+            .with_context(|| format!("{} is not mounted", self.device))?;
+        ensure!(
+            before.mount.as_deref() == Some(mount),
+            "the mount point of {} has changed",
+            self.device
+        );
+        ensure!(!self.read_only, "{} is read-only", self.device);
+        Ok(mount)
     }
+}
 
-    pub fn eject(_: &Drive) -> Result<()> {
-        bail!("USB drives are not available on this system yet")
+pub fn check(src: &Path, drive: &Drive, dest: &Path) -> Result<Vec<String>> {
+    Ok(prepare(src, drive, dest)?.2)
+}
+
+fn prepare(
+    src: &Path,
+    drive: &Drive,
+    dest: &Path,
+) -> Result<(Vec<tree::Item>, Result<tree::Root>, Vec<String>)> {
+    let (items, mut problems) = tree::scan(src, dest)?;
+    let root = system::open_root(drive);
+    match &root {
+        Ok(root) => problems.extend(tree::check(&items, root)?),
+        Err(e) => problems.push(format!("{e:#}")),
     }
+    Ok((items, root, problems))
+}
+
+pub fn copy(
+    src: &Path,
+    drive: &Drive,
+    dest: &Path,
+    progress: &mut dyn FnMut(Progress) -> bool,
+) -> Result<()> {
+    let (items, root, problems) = prepare(src, drive, dest)?;
+    ensure!(problems.is_empty(), "cannot copy: {}", problems.join("; "));
+    tree::copy(&items, &root?, progress).map_err(|e| {
+        if system::open_root(drive).is_ok() {
+            return e;
+        }
+        e.context("the drive was disconnected; reconnect it to resume the copy")
+    })
 }

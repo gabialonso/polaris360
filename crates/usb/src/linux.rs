@@ -18,7 +18,7 @@ use nix::sys::statvfs::{FsFlags, statvfs};
 use zbus::blocking::Connection;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
-use crate::{Drive, Progress, tree};
+use crate::{Drive, tree::Root};
 
 /* =============================================================================================
  * Finding drives
@@ -196,89 +196,30 @@ impl<'a> Block<'a> {
 }
 
 /* =============================================================================================
- * Copying
+ * Opening the drive
  * ---------------------------------------------------------------------------------------------
- * The drive is looked for again and its mount point checked before writing. Another with the
- * same device, label and size looks identical. A file already there with the same size is
- * compared before anything is written: skipped if it matches, an error if not. An interrupted
- * copy is resumed by calling it again.
+ * What is open has to be the device that was found, and not another one mounted there since.
  * =========================================================================================== */
 
 fn current(drive: &Drive) -> Result<Found> {
-    let same =
-        |d: &Drive| d.device == drive.device && d.label == drive.label && d.size == drive.size;
     find()?
         .into_iter()
-        .find(|found| same(&found.drive))
-        .with_context(|| format!("{} is no longer connected or has changed", drive.device))
+        .find(|found| found.drive.is(drive))
+        .with_context(|| drive.gone())
 }
 
-fn open_root(drive: &Drive) -> Result<File> {
-    let Found {
-        drive: now, number, ..
-    } = current(drive)?;
+pub fn open_root(drive: &Drive) -> Result<Root> {
+    let now = current(drive)?;
+    let mount = now.drive.writable(drive)?;
+    let file = File::open(mount).with_context(|| format!("could not open {mount:?}"))?;
     ensure!(
-        matches!(now.fs.as_str(), "FAT32" | "vfat"),
-        "{} is not FAT32 (it is {})",
-        now.device,
-        if now.fs.is_empty() {
-            "unknown"
-        } else {
-            &now.fs
-        }
-    );
-    let mount = now
-        .mount
-        .with_context(|| format!("{} is not mounted", now.device))?;
-    ensure!(
-        drive.mount.as_ref() == Some(&mount),
-        "the mount point of {} has changed",
-        now.device
-    );
-    ensure!(!now.read_only, "{} is read-only", now.device);
-    let root = File::open(&mount).with_context(|| format!("could not open {mount:?}"))?;
-    ensure!(
-        root.metadata()?.dev() == number,
+        file.metadata()?.dev() == now.number,
         "another drive is mounted at {}",
         mount.display()
     );
-    nix::unistd::access(&mount, nix::unistd::AccessFlags::W_OK)
+    nix::unistd::access(mount, nix::unistd::AccessFlags::W_OK)
         .with_context(|| format!("no permission to write to {}", mount.display()))?;
-    Ok(root)
-}
-
-pub fn check(src: &Path, drive: &Drive, dest: &Path) -> Result<Vec<String>> {
-    Ok(prepare(src, drive, dest)?.2)
-}
-
-fn prepare(
-    src: &Path,
-    drive: &Drive,
-    dest: &Path,
-) -> Result<(Vec<tree::Item>, Result<File>, Vec<String>)> {
-    let (items, mut problems) = tree::scan(src, dest)?;
-    let root = open_root(drive);
-    match &root {
-        Ok(root) => problems.extend(tree::check(&items, root)?),
-        Err(e) => problems.push(format!("{e:#}")),
-    }
-    Ok((items, root, problems))
-}
-
-pub fn copy(
-    src: &Path,
-    drive: &Drive,
-    dest: &Path,
-    progress: &mut dyn FnMut(Progress) -> bool,
-) -> Result<()> {
-    let (items, root, problems) = prepare(src, drive, dest)?;
-    ensure!(problems.is_empty(), "cannot copy: {}", problems.join("; "));
-    tree::copy(&items, &root?, progress).map_err(|e| {
-        if open_root(drive).is_ok() {
-            return e;
-        }
-        e.context("the drive was disconnected; reconnect it to resume the copy")
-    })
+    Ok(Root::new(file))
 }
 
 /* =============================================================================================
@@ -306,4 +247,5 @@ fn act(path: &OwnedObjectPath, interface: &str, method: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[path = "linux/tests.rs"]
 mod tests;
