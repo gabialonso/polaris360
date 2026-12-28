@@ -7,7 +7,7 @@ links → download → extract → detect → convert → cover → verified cop
 
 ## Rules
 
-- Everything in the repository is in English: code, comments, docs, commits. The app speaks Spanish (default) and English. The CLI speaks Spanish.
+- Everything in the repository is in English: code, comments, docs, commits. The only exception is `README.es.md`, the Spanish version of `README.md`: change both together. The app speaks Spanish (default) and English. The CLI speaks Spanish.
 - Comments are only dividers: a multi-line block with a title and what the section does at a high level, why it is so, and its known limits. No comments on single lines, inside functions or as loose paragraphs, and no divider with only a title. Names and structure explain the rest. Unsafe code states why it is sound in the divider of its section.
 - Indentation is what `cargo fmt` gives for Rust and `slint-lsp format -i crates/ui/ui/*.slint` for Slint.
 - It has to work before it looks good. Try the real window from end to end before calling something done.
@@ -89,7 +89,7 @@ Not built: automatic covers, cover editor, macOS.
 
 ### Windows
 
-The app and its installer work there, but nothing is published yet. Still missing: finding and ejecting a drive that Windows sees as USB. CI copies to a virtual FAT32 disk, which uses the same file system driver but another way to be found and ejected.
+Published since 0.5.0. Tested only on Windows Server 2022 and 2025, never on Windows 10 or 11 themselves, nor with a real USB drive or a real game. `ci.yml` copies to a virtual FAT32 disk, which uses the same file system driver but another way to be found and ejected. `usb.yml` covers that part: `tests/usb` starts an evaluation Windows in QEMU, logs in a user who is not an administrator, and plugs in, pulls out and ejects an emulated USB drive. It downloads 10 GB, so it only runs when `crates/usb` or the test change, or by hand; run it before a release.
 
 What differs from Linux:
 
