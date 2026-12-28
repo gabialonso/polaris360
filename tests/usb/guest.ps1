@@ -57,6 +57,7 @@ try {
     Wait-UiElement $drive -Seconds 60
     Invoke-UiClick $copy
     Wait-UiElement @{ Name = 'Listo: 1 juego copiado y verificado' } -Seconds 180
+    Wait-UiElement @{ Role = 'ListItem'; Name = 'Map*Ya está en el USB*' } -Seconds 30
 
     Invoke-UiClick @{ Role = 'Button'; Name = 'Expulsar' }
     Wait-UiElement @{ Name = 'Ya puedes sacar el USB' } -Seconds 30
@@ -73,6 +74,7 @@ try {
     Wait-UiElement $drive -Seconds 60
     Invoke-UiClick $copy
     Wait-UiElement @{ Name = 'Listo: 1 juego copiado y verificado' } -Seconds 180
+    Wait-UiElement @{ Role = 'ListItem'; Name = 'Map*Ya está en el USB*' } -Seconds 30
 
     Invoke-UiClick @{ Role = 'Button'; Name = 'Expulsar' }
     Wait-UiElement @{ Name = 'Ya puedes sacar el USB' } -Seconds 30
