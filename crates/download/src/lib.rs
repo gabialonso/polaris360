@@ -292,6 +292,7 @@ impl Aria2 {
                     let error = error_text(code, message);
                     if matches!(code, "2" | "6" | "19")
                         || message.contains("Failed to establish connection")
+                        || message.contains("Network problem has occurred")
                     {
                         State::Offline(error)
                     } else {
