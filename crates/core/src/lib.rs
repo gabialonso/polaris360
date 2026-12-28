@@ -1,7 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     env, fs, mem,
-    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -20,8 +19,8 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 mod copy;
 mod groups;
 pub use copy::{cover_destination, destinations, is_on};
-pub use groups::{Game, Group, detect, extract};
-pub use polaris_extract::{ExtractError, free_space};
+pub use groups::{Game, Group, detect};
+pub use polaris_extract::{ExtractError, extract, free_space};
 
 /// Simultaneous downloads unless the `downloads` setting says otherwise.
 const DOWNLOADS: usize = 2;
@@ -92,7 +91,7 @@ impl File {
 
     /// Bytes it will still take up on disk.
     fn missing(&self) -> u64 {
-        let on_disk = fs::metadata(self.path()).map_or(0, |meta| meta.blocks() * 512);
+        let on_disk = fs::metadata(self.path()).map_or(0, |meta| allocated(&meta));
         self.size.unwrap_or(0).saturating_sub(on_disk)
     }
 
@@ -231,10 +230,26 @@ impl Backend for Aria2 {
     }
 }
 
-/// `$XDG_DATA_HOME/polaris360`, by default `~/.local/share/polaris360`.
+/// aria2 leaves holes in what it has not downloaded yet.
+#[cfg(unix)]
+fn allocated(meta: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::blocks(meta) * 512
+}
+
+/// NTFS sets aside the space before the last byte written, downloaded or not.
+#[cfg(windows)]
+fn allocated(meta: &fs::Metadata) -> u64 {
+    meta.len()
+}
+
+/// `$XDG_DATA_HOME/polaris360`, by default `~/.local/share/polaris360` or, on Windows,
+/// `%LOCALAPPDATA%\polaris360`.
 pub fn data_dir() -> Result<PathBuf> {
     let base = match env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
         Some(dir) if dir.is_absolute() => dir,
+        _ if cfg!(windows) => env::var_os("LOCALAPPDATA")
+            .context("could not find the folder for application data")?
+            .into(),
         _ => env::home_dir()
             .context("could not find the home folder")?
             .join(".local/share"),
@@ -247,7 +262,19 @@ fn safe_name(name: &str) -> String {
     let name = name.replace(|c: char| matches!(c, '/' | '\\') || c.is_control(), "_");
     match name.trim() {
         "" | "." | ".." => "_".into(),
+        _ if cfg!(windows) => windows_name(&name),
         _ => name,
+    }
+}
+
+/// The closest name that Windows accepts.
+fn windows_name(name: &str) -> String {
+    let name = name.replace(['<', '>', ':', '"', '|', '?', '*'], "_");
+    let name = name.trim_end_matches(['.', ' ']);
+    if name.is_empty() || polaris_extract::reserved_on_windows(name) {
+        format!("_{name}")
+    } else {
+        name.into()
     }
 }
 
@@ -289,6 +316,18 @@ pub struct Queue {
     passwords: Arc<Mutex<HashMap<PathBuf, String>>>,
 }
 
+/// The queue holds links, which may carry passwords.
+#[cfg(unix)]
+fn keep_private(dir: &Path) -> std::io::Result<()> {
+    fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+}
+
+/// `%LOCALAPPDATA%` already belongs to the user alone.
+#[cfg(windows)]
+fn keep_private(_: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 struct Lock(fs::File);
 
 impl Drop for Lock {
@@ -301,10 +340,7 @@ impl Drop for Lock {
 impl Queue {
     pub fn open(data_dir: &Path) -> Result<Self> {
         fs::create_dir_all(data_dir)
-            .and_then(|()| {
-                // The queue holds links, which may carry passwords.
-                fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700))
-            })
+            .and_then(|()| keep_private(data_dir))
             .with_context(|| format!("could not create {}", data_dir.display()))?;
         let path = data_dir.join("queue.db");
         let mut db = Connection::open(&path)

@@ -1,22 +1,18 @@
 //! What happens after a group of files is downloaded: extract it and see which games it holds.
 
 use std::{
-    ffi::OsString,
     fs,
-    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
-    process::Command,
     sync::{
         PoisonError,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, RecvTimeoutError},
     },
     thread,
     time::Duration,
 };
 
 use anyhow::{Context, Result, anyhow, bail};
-use polaris_extract::{ExtractError, is_archive};
+use polaris_extract::{ExtractError, extract, is_archive};
 use polaris_xbox::{Detected, Kind, iso_to_god, iso_to_xex};
 use rusqlite::params;
 
@@ -109,38 +105,13 @@ pub fn detect(dir: &Path) -> Result<Vec<Game>> {
         .collect())
 }
 
-/// Extracts to a new folder; if `stop` becomes true it is cut short and leaves nothing behind.
-pub fn extract(
-    archive: &Path,
-    dest: &Path,
-    password: Option<&str>,
-    stop: &AtomicBool,
-) -> Result<(), ExtractError> {
-    thread::scope(|scope| {
-        let (sender, receiver) = mpsc::channel();
-        let work = scope.spawn(move || {
-            // /proc/thread-self only makes sense read from the thread itself.
-            let _ = sender.send(fs::canonicalize("/proc/thread-self"));
-            polaris_extract::extract(archive, dest, password)
-        });
-        let task = receiver.recv();
-        // The other end closes when the extraction is over.
-        while let Err(RecvTimeoutError::Timeout) = receiver.recv_timeout(Duration::from_millis(50))
-        {
-            if let (true, Ok(Ok(task))) = (stop.load(Ordering::Relaxed), &task) {
-                // Without its 7-Zip or unar, `extract` fails and deletes its temporary folder.
-                let children = fs::read_to_string(task.join("children")).unwrap_or_default();
-                if !children.trim().is_empty() {
-                    let _ = Command::new("kill")
-                        .arg("-KILL")
-                        .args(children.split_whitespace())
-                        .status();
-                }
-            }
-        }
-        work.join()
-            .unwrap_or_else(|_| Err(anyhow!("the extraction crashed").into()))
-    })
+/// A path as `save` stores it: byte by byte, since on Linux it may not be text.
+fn path_from(bytes: Vec<u8>) -> PathBuf {
+    #[cfg(unix)]
+    let path = <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes);
+    #[cfg(not(unix))]
+    let path = String::from_utf8_lossy(&bytes).into_owned();
+    path.into()
 }
 
 /// Extracts every archive to its own folder: `base`, `base-2`... The ones that exist are already
@@ -221,7 +192,7 @@ impl Queue {
             group.games = games
                 .query_map([group.dir.to_str()], |row| {
                     Ok(Game {
-                        path: OsString::from_vec(row.get(0)?).into(),
+                        path: path_from(row.get(0)?),
                         kind: row.get(1)?,
                         name: row.get(2)?,
                         title_id: row.get(3)?,
@@ -487,7 +458,7 @@ impl Queue {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     params![
                         dir,
-                        game.path.as_os_str().as_bytes(),
+                        game.path.as_os_str().as_encoded_bytes(),
                         game.kind,
                         game.name,
                         game.title_id,
@@ -507,7 +478,7 @@ impl Queue {
             for entry in fs::read_dir(&group.dir).into_iter().flatten().flatten() {
                 if entry
                     .file_name()
-                    .as_bytes()
+                    .as_encoded_bytes()
                     .starts_with(b".polaris-extract-")
                 {
                     found.push(entry.path());

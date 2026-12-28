@@ -218,6 +218,19 @@ fn dangerous_names_stay_in_the_folder() {
 }
 
 #[test]
+fn names_fit_windows() {
+    for (name, valid) in [
+        ("Game: The \"Return\"?.iso", "Game_ The _Return__.iso"),
+        ("nul.rar", "_nul.rar"),
+        ("Game. ", "Game"),
+        ("...", "_"),
+        ("Ñandú v1.5", "Ñandú v1.5"),
+    ] {
+        assert_eq!(windows_name(name), valid);
+    }
+}
+
+#[test]
 fn adding_twice_does_not_duplicate() {
     let tmp = TempDir::new();
     let mut queue = tmp.queue();
@@ -530,8 +543,12 @@ fn a_dropped_connection_is_retried() {
 fn data_folder_is_private_and_unknown_schemas_are_rejected() {
     let tmp = TempDir::new();
     let queue = tmp.queue();
-    let mode = fs::metadata(&tmp.0).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o700);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&tmp.0).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
     queue.db.execute_batch("PRAGMA user_version = 99").unwrap();
     assert!(Queue::open(&tmp.0).is_err());
 }

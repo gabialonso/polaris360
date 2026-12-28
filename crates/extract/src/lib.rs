@@ -1,22 +1,23 @@
 //! Extracts ZIP and 7z with 7-Zip and RAR with unar or the official 7-Zip, always into a new folder.
 
+mod system;
 mod volumes;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 use std::fs::{self, Metadata};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{self, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use nix::sys::statvfs::statvfs;
 use serde_json::Value;
+pub use system::free_space;
 use volumes::Kind;
 
 #[derive(Debug)]
@@ -60,7 +61,13 @@ pub fn is_archive(path: &Path) -> bool {
     volumes::kind(path).is_some()
 }
 
-pub fn extract(archive: &Path, dest: &Path, password: Option<&str>) -> Result<(), ExtractError> {
+/// Extracts to a new folder; if `stop` becomes true it is cut short and leaves nothing behind.
+pub fn extract(
+    archive: &Path,
+    dest: &Path,
+    password: Option<&str>,
+    stop: &AtomicBool,
+) -> Result<(), ExtractError> {
     // An absolute path is never mistaken for an option.
     let archive = path::absolute(archive).context("invalid archive path")?;
     let dest = path::absolute(dest).context("invalid destination path")?;
@@ -82,8 +89,8 @@ pub fn extract(archive: &Path, dest: &Path, password: Option<&str>) -> Result<()
         }
     }
     let entries = match kind {
-        Kind::Rar => list_rar(&archive, password)?,
-        Kind::Seven => list_seven(&archive, password)?,
+        Kind::Rar => list_rar(&archive, password, stop)?,
+        Kind::Seven => list_seven(&archive, password, stop)?,
     };
     check_entries(&entries)?;
     let encrypted = entries.iter().any(|e| e.encrypted);
@@ -105,9 +112,10 @@ pub fn extract(archive: &Path, dest: &Path, password: Option<&str>) -> Result<()
         password,
         encrypted,
         declared.saturating_add(SLACK),
+        stop,
     )
     .and_then(|()| {
-        check_tree(&tmp)?;
+        system::check_tree(&tmp)?;
         check_new(&dest)?;
         fs::rename(&tmp, &dest).with_context(|| format!("could not create {}", dest.display()))?;
         Ok(())
@@ -142,21 +150,20 @@ fn check_space(needed: u64, free: u64) -> Result<()> {
     Ok(())
 }
 
-/// Bytes free where `dir` is.
-pub fn free_space(dir: &Path) -> Result<u64> {
-    let stat = statvfs(dir)
-        .with_context(|| format!("could not read the free space in {}", dir.display()))?;
-    Ok(stat.blocks_available() * stat.fragment_size())
-}
-
 fn on_path(program: &str) -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).any(|dir| dir.join(program).is_file())
+    let program = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&path).any(|dir| dir.join(&program).is_file())
 }
 
 /// 7-Zip is `7zz` in the official package, which reads RAR, and `7z` on Fedora, which does not.
 fn seven() -> Command {
-    Command::new(if on_path("7zz") { "7zz" } else { "7z" })
+    let mut cmd = Command::new(if on_path("7zz") { "7zz" } else { "7z" });
+    if cfg!(windows) {
+        // Otherwise names and passwords go through the old code page of the console.
+        cmd.arg("-sccUTF-8");
+    }
+    cmd
 }
 
 /// unar only takes the password as an argument: it shows in `ps` while running.
@@ -169,8 +176,14 @@ fn unar(program: &str, password: Option<&str>) -> Command {
     cmd
 }
 
-/// With `guard`, kills the process if the folder grows past that size.
-fn run(mut cmd: Command, stdin: Option<&str>, guard: Option<(&Path, u64)>) -> Result<Output> {
+/// Kills the process if `stop` becomes true or, with `guard`, if the folder grows past that size.
+fn run(
+    mut cmd: Command,
+    stdin: Option<&str>,
+    guard: Option<(&Path, u64)>,
+    stop: &AtomicBool,
+) -> Result<Output> {
+    system::hide_console(&mut cmd);
     let name = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd
         .env("LC_ALL", "C.UTF-8")
@@ -197,6 +210,11 @@ fn run(mut cmd: Command, stdin: Option<&str>, guard: Option<(&Path, u64)>) -> Re
         });
         let err = s.spawn(|| read_all(err));
         while ended.recv_timeout(Duration::from_millis(300)) == Err(RecvTimeoutError::Timeout) {
+            if stop.load(Ordering::Relaxed) {
+                child.kill()?;
+                child.wait()?;
+                bail!("interrupted");
+            }
             if let Some((dir, limit)) = guard {
                 // Files can vanish during extraction: the next pass tries again.
                 let written: u64 = walk(dir)
@@ -227,12 +245,18 @@ fn read_all(pipe: Option<impl Read>) -> Vec<u8> {
     buf
 }
 
-fn list_seven(archive: &Path, password: Option<&str>) -> Result<Vec<Entry>, ExtractError> {
+fn list_seven(
+    archive: &Path,
+    password: Option<&str>,
+    stop: &AtomicBool,
+) -> Result<Vec<Entry>, ExtractError> {
     let mut cmd = seven();
     cmd.args(["l", "-slt", "-spd", "--"]).arg(archive);
-    let out = run(cmd, password, None)?;
+    let out = run(cmd, password, None, stop)?;
     seven_status(archive, &out, password)?;
-    Ok(parse_seven(&String::from_utf8_lossy(&out.stdout)))
+    // On Windows its lines end in \r\n.
+    let listing = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+    Ok(parse_seven(&listing))
 }
 
 fn parse_seven(listing: &str) -> Vec<Entry> {
@@ -269,7 +293,8 @@ fn parse_seven(listing: &str) -> Vec<Entry> {
 
 /// `target` relative to the root, for a symlink located at `link`.
 fn beside(link: &str, target: &str) -> String {
-    match link.rsplit_once('/') {
+    let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+    match link.rsplit_once(separators) {
         Some((dir, _)) if !target.starts_with('/') => format!("{dir}/{target}"),
         _ => target.into(),
     }
@@ -309,10 +334,14 @@ fn text(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
 }
 
-fn list_rar(archive: &Path, password: Option<&str>) -> Result<Vec<Entry>, ExtractError> {
+fn list_rar(
+    archive: &Path,
+    password: Option<&str>,
+    stop: &AtomicBool,
+) -> Result<Vec<Entry>, ExtractError> {
     let mut cmd = unar("lsar", password);
     cmd.args(["-ja", "--"]).arg(archive);
-    let out = run(cmd, None, None)?;
+    let out = run(cmd, None, None, stop)?;
     if password.is_none() && text(&out).contains("This archive requires a password") {
         return Err(ExtractError::NeedsPassword);
     }
@@ -352,6 +381,7 @@ fn unpack(
     password: Option<&str>,
     encrypted: bool,
     limit: u64,
+    stop: &AtomicBool,
 ) -> Result<(), ExtractError> {
     if kind == Kind::Seven {
         let mut cmd = seven();
@@ -361,12 +391,12 @@ fn unpack(
             .arg(output)
             .arg("--")
             .arg(archive);
-        let out = run(cmd, password, Some((dir, limit)))?;
+        let out = run(cmd, password, Some((dir, limit)), stop)?;
         return seven_status(archive, &out, password);
     }
     let mut cmd = unar("unar", password);
     cmd.args(["-D", "-f", "-o"]).arg(dir).arg("--").arg(archive);
-    let out = run(cmd, None, Some((dir, limit)))?;
+    let out = run(cmd, None, Some((dir, limit)), stop)?;
     if out.status.success() {
         return Ok(());
     }
@@ -384,6 +414,22 @@ fn unpack(
 fn parts(path: &str) -> impl Iterator<Item = &str> {
     path.split(['/', '\\'])
         .filter(|p| !p.is_empty() && *p != ".")
+}
+
+/// Whether Windows would refuse the name or take it for something else: a device, a stream of
+/// another file, or the same name without its final dots and spaces.
+pub fn reserved_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    let stem = stem.to_ascii_uppercase();
+    let numbered = ["COM", "LPT"].iter().any(|device| {
+        let number = stem.strip_prefix(device).unwrap_or_default();
+        matches!(number, "\u{b9}" | "\u{b2}" | "\u{b3}")
+            || matches!(number.as_bytes(), [b'0'..=b'9'])
+    });
+    numbered
+        || matches!(&*stem, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || name.contains(':')
+        || name.ends_with(['.', ' '])
 }
 
 fn is_absolute(path: &str) -> bool {
@@ -406,6 +452,19 @@ fn check_entries(entries: &[Entry]) -> Result<()> {
             "unsafe path in the archive: {:?}",
             e.path
         );
+        if cfg!(windows) {
+            ensure!(
+                !parts(&e.path).any(reserved_on_windows),
+                "name not allowed on Windows in the archive: {:?}",
+                e.path
+            );
+            // Making one needs special rights, and no game has them.
+            ensure!(
+                !e.link,
+                "the archive has a link, which is not supported on Windows: {:?}",
+                e.path
+            );
+        }
         if let Some(target) = &e.target {
             let mut depth = 0;
             let inside = parts(target).all(|p| {
@@ -440,44 +499,13 @@ fn walk(root: &Path) -> io::Result<Vec<(PathBuf, Metadata)>> {
             let entry = entry?;
             let meta = entry.metadata()?;
             if meta.is_dir() {
-                let mode = meta.permissions().mode();
-                if mode & 0o700 != 0o700 {
-                    fs::set_permissions(entry.path(), PermissionsExt::from_mode(mode | 0o700))?;
-                }
+                system::open_up(&entry.path(), &meta)?;
                 dirs.push(entry.path());
             }
             found.push((entry.path(), meta));
         }
     }
     Ok(found)
-}
-
-fn check_tree(root: &Path) -> Result<()> {
-    let real = root.canonicalize()?;
-    let mut hard: HashMap<_, (u64, PathBuf)> = HashMap::new();
-    for (path, meta) in walk(root).context("could not check the extracted files")? {
-        let shown = path.strip_prefix(root).unwrap_or(&path).display();
-        if meta.is_symlink() {
-            let inside = !fs::read_link(&path)?.is_absolute()
-                && path.canonicalize().is_ok_and(|p| p.starts_with(&real));
-            ensure!(inside, "unsafe or broken link in the archive: {shown}");
-        } else if meta.is_file() {
-            if meta.nlink() > 1 {
-                hard.entry((meta.dev(), meta.ino()))
-                    .or_insert((meta.nlink(), path))
-                    .0 -= 1;
-            }
-        } else {
-            ensure!(
-                meta.is_dir(),
-                "the archive contains something that is not a file or folder: {shown}"
-            );
-        }
-    }
-    if let Some((_, path)) = hard.values().find(|(left, _)| *left > 0) {
-        bail!("hard link to outside the folder: {}", path.display());
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -500,7 +528,7 @@ mod tests {
         let ok = |list: &[Entry]| check_entries(list).is_ok();
         assert!(ok(&[
             entry("a/b", false, None),
-            entry("l", true, Some("a/b"))
+            entry("l", cfg!(unix), Some("a/b"))
         ]));
         assert!(ok(&[entry("a..b/..c", false, None)]));
         assert!(!ok(&[entry("a/../../b", false, None)]));
@@ -524,18 +552,63 @@ mod tests {
     fn aborts_when_writing_too_much() {
         let dir = std::env::temp_dir().join(format!("polaris-bomb-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        let mut cmd = Command::new("sh");
-        cmd.args(["-c", "echo 123456 > \"$0/a\"; exec sleep 30"])
-            .arg(&dir);
         let start = Instant::now();
-        let result = run(cmd, None, Some((&dir, 3)));
+        let going = AtomicBool::new(false);
+        let result = run(slow_writer(&dir.join("a")), None, Some((&dir, 3)), &going);
         fs::remove_dir_all(&dir).unwrap();
         assert!(result.unwrap_err().to_string().contains("declares"));
-        assert!(start.elapsed() < Duration::from_secs(10));
+        assert!(start.elapsed() < Duration::from_secs(20));
+    }
+
+    /// Writes a few bytes to `file` and then does nothing for a minute.
+    fn slow_writer(file: &Path) -> Command {
+        let mut cmd;
+        if cfg!(windows) {
+            cmd = Command::new("powershell");
+            let script = "Set-Content $env:TARGET 123456; Start-Sleep 60";
+            cmd.args(["-NoProfile", "-Command", script]);
+        } else {
+            cmd = Command::new("sh");
+            cmd.args(["-c", "echo 123456 > \"$TARGET\"; exec sleep 60"]);
+        }
+        cmd.env("TARGET", file);
+        cmd
     }
 
     #[test]
+    fn stops_when_told_to() {
+        let file = std::env::temp_dir().join(format!("polaris-stop-{}", std::process::id()));
+        let stop = AtomicBool::new(false);
+        let start = Instant::now();
+        let result = thread::scope(|s| {
+            let work = s.spawn(|| run(slow_writer(&file), None, None, &stop));
+            while !file.exists() && start.elapsed() < Duration::from_secs(20) {
+                thread::sleep(Duration::from_millis(20));
+            }
+            stop.store(true, Ordering::Relaxed);
+            work.join().unwrap()
+        });
+        assert!(result.unwrap_err().to_string().contains("interrupted"));
+        assert!(start.elapsed() < Duration::from_secs(30));
+        fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn names_windows_does_not_accept() {
+        for name in [
+            "CON", "nul.txt", "Com1", "lpt9.iso", "aux .x", "a:b", "C:", "a.", "a ", "com¹",
+        ] {
+            assert!(reserved_on_windows(name), "{name:?}");
+        }
+        for name in ["console", "COM", "com10", "a.con", "nulo", ".a", "Ñ 1.iso"] {
+            assert!(!reserved_on_windows(name), "{name:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn odd_tree() {
+        use system::check_tree;
         let base = std::env::temp_dir().join(format!("polaris-tree-{}", std::process::id()));
         let root = base.join("r");
         fs::create_dir_all(&root).unwrap();

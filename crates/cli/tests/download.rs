@@ -4,13 +4,12 @@ use std::{
     fs,
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
+    process::{Command, Output, Stdio},
     sync::Arc,
     sync::atomic::{AtomicU64, Ordering},
     thread::{sleep, spawn},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 struct Dir(PathBuf);
@@ -110,52 +109,8 @@ fn serve(mut stream: TcpStream, body: &[u8], delay: &AtomicU64) -> Option<()> {
     Some(())
 }
 
-fn wait(what: &str, ready: impl Fn() -> bool) {
-    let limit = Instant::now() + Duration::from_secs(30);
-    while !ready() {
-        assert!(Instant::now() < limit, "timed out: {what}");
-        sleep(Duration::from_millis(50));
-    }
-}
-
-fn interrupt(child: Child) -> Output {
-    let pid = child.id().to_string();
-    let killed = Command::new("kill").args(["-INT", &pid]).status().unwrap();
-    assert!(killed.success());
-    child.wait_with_output().unwrap()
-}
-
 fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-#[test]
-fn stops_with_ctrl_c_and_resumes() {
-    let dir = Dir::new("resume");
-    let body = data(8_000_000);
-    let delay = Arc::new(AtomicU64::new(300));
-    let url = server(body.clone(), delay.clone());
-    let file = dir.downloads().join("game.bin/game.bin");
-    let control = file.with_file_name("game.bin.aria2");
-
-    let link = format!("{}/game.bin", url.replace("//", "//user:secret@"));
-    let child = dir.polaris(&["add", &link]).spawn().unwrap();
-    wait("some data", || {
-        fs::metadata(&file).is_ok_and(|meta| meta.len() > 0)
-    });
-    let output = interrupt(child);
-    assert_eq!(output.status.code(), Some(130), "{output:?}");
-    assert!(stdout(&output).contains("polaris resume"), "{output:?}");
-    assert!(!stdout(&output).contains("secret"), "{output:?}");
-    assert!(control.exists(), "it was not stopped halfway");
-    let queue = stdout(&dir.polaris(&["queue"]).output().unwrap());
-    assert!(queue.starts_with("pending"), "{queue}");
-
-    delay.store(0, Ordering::Relaxed);
-    let output = dir.polaris(&["resume"]).output().unwrap();
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(fs::read(&file).unwrap() == body);
-    assert!(!control.exists());
 }
 
 /// `polaris_xbox::detect` recognizes it as a content package.
@@ -169,9 +124,8 @@ fn package() -> Vec<u8> {
     data
 }
 
-#[test]
-fn stops_while_extracting_and_resumes() {
-    let dir = Dir::new("extract");
+/// A server with a packed content package at `/map.zip`.
+fn serve_map(dir: &Dir) -> String {
     let source = dir.0.join("map");
     let archive = dir.0.join("map.zip");
     fs::write(&source, package()).unwrap();
@@ -181,45 +135,11 @@ fn stops_while_extracting_and_resumes() {
         .status()
         .unwrap();
     assert!(packed.success());
-    let url = server(fs::read(&archive).unwrap(), Arc::default());
+    server(fs::read(&archive).unwrap(), Arc::default())
+}
 
-    // A 7-Zip that never finishes extracting.
-    let bin = dir.0.join("bin");
-    let started = dir.0.join("pid");
-    fs::create_dir(&bin).unwrap();
-    fs::write(
-        bin.join("7zz"),
-        format!(
-            "#!/bin/sh\n[ \"$1\" = x ] || exec 7z \"$@\"\necho $$ > '{}'\nexec sleep 60\n",
-            started.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(bin.join("7zz"), fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let child = dir
-        .polaris(&["add", &format!("{url}/map.zip")])
-        .env("PATH", path)
-        .spawn()
-        .unwrap();
-    wait("the extraction", || {
-        fs::read_to_string(&started).is_ok_and(|pid| pid.ends_with('\n'))
-    });
-    let start = Instant::now();
-    let output = interrupt(child);
-    assert_eq!(output.status.code(), Some(130), "{output:?}");
-    assert!(start.elapsed() < Duration::from_secs(20));
-    let pid = fs::read_to_string(&started).unwrap();
-    assert!(!Path::new("/proc").join(pid.trim()).exists());
+fn check_map(dir: &Dir) {
     let group = dir.downloads().join("map");
-    let left: Vec<_> = fs::read_dir(&group)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
-        .collect();
-    assert_eq!(left, ["map.zip"]);
-
-    let output = dir.polaris(&["resume"]).output().unwrap();
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
     let queue = stdout(&dir.polaris(&["queue"]).output().unwrap());
     let game = "Map  STFS, content type 00000002  TitleID FFED0001  MediaID 1234ABCD";
     assert!(queue.contains("map: detect, done"), "{queue}");
@@ -232,10 +152,117 @@ fn stops_while_extracting_and_resumes() {
 }
 
 #[test]
+fn downloads_extracts_and_lists() {
+    let dir = Dir::new("whole");
+    let url = serve_map(&dir);
+    let output = dir.polaris(&["add", &format!("{url}/map.zip")]).output();
+    let output = output.unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    check_map(&dir);
+}
+
+#[test]
 fn a_closed_pipe_does_not_panic() {
     let dir = Dir::new("pipe");
     let mut child = dir.polaris(&["queue"]).spawn().unwrap();
     drop(child.stdout.take());
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+/// Windows has no way to send Ctrl+C to a single program.
+#[cfg(unix)]
+mod ctrl_c {
+    use std::{os::unix::fs::PermissionsExt, process::Child, time::Instant};
+
+    use super::*;
+
+    fn wait(what: &str, ready: impl Fn() -> bool) {
+        let limit = Instant::now() + Duration::from_secs(30);
+        while !ready() {
+            assert!(Instant::now() < limit, "timed out: {what}");
+            sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn interrupt(child: Child) -> Output {
+        let pid = child.id().to_string();
+        let killed = Command::new("kill").args(["-INT", &pid]).status().unwrap();
+        assert!(killed.success());
+        child.wait_with_output().unwrap()
+    }
+
+    #[test]
+    fn stops_with_ctrl_c_and_resumes() {
+        let dir = Dir::new("resume");
+        let body = data(8_000_000);
+        let delay = Arc::new(AtomicU64::new(300));
+        let url = server(body.clone(), delay.clone());
+        let file = dir.downloads().join("game.bin/game.bin");
+        let control = file.with_file_name("game.bin.aria2");
+
+        let link = format!("{}/game.bin", url.replace("//", "//user:secret@"));
+        let child = dir.polaris(&["add", &link]).spawn().unwrap();
+        wait("some data", || {
+            fs::metadata(&file).is_ok_and(|meta| meta.len() > 0)
+        });
+        let output = interrupt(child);
+        assert_eq!(output.status.code(), Some(130), "{output:?}");
+        assert!(stdout(&output).contains("polaris resume"), "{output:?}");
+        assert!(!stdout(&output).contains("secret"), "{output:?}");
+        assert!(control.exists(), "it was not stopped halfway");
+        let queue = stdout(&dir.polaris(&["queue"]).output().unwrap());
+        assert!(queue.starts_with("pending"), "{queue}");
+
+        delay.store(0, Ordering::Relaxed);
+        let output = dir.polaris(&["resume"]).output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(fs::read(&file).unwrap() == body);
+        assert!(!control.exists());
+    }
+
+    #[test]
+    fn stops_while_extracting_and_resumes() {
+        let dir = Dir::new("extract");
+        let url = serve_map(&dir);
+
+        // A 7-Zip that never finishes extracting.
+        let bin = dir.0.join("bin");
+        let started = dir.0.join("pid");
+        fs::create_dir(&bin).unwrap();
+        fs::write(
+            bin.join("7zz"),
+            format!(
+                "#!/bin/sh\n[ \"$1\" = x ] || exec 7z \"$@\"\necho $$ > '{}'\nexec sleep 60\n",
+                started.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(bin.join("7zz"), fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let child = dir
+            .polaris(&["add", &format!("{url}/map.zip")])
+            .env("PATH", path)
+            .spawn()
+            .unwrap();
+        wait("the extraction", || {
+            fs::read_to_string(&started).is_ok_and(|pid| pid.ends_with('\n'))
+        });
+        let start = Instant::now();
+        let output = interrupt(child);
+        assert_eq!(output.status.code(), Some(130), "{output:?}");
+        assert!(start.elapsed() < Duration::from_secs(20));
+        let pid = fs::read_to_string(&started).unwrap();
+        assert!(!Path::new("/proc").join(pid.trim()).exists());
+        let group = dir.downloads().join("map");
+        let left: Vec<_> = fs::read_dir(&group)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["map.zip"]);
+
+        let output = dir.polaris(&["resume"]).output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        check_map(&dir);
+    }
 }

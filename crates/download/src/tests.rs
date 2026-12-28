@@ -1,5 +1,4 @@
 use std::io::{BufRead, BufReader};
-use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread::spawn;
@@ -146,7 +145,14 @@ fn error(status: Status) -> String {
 }
 
 fn gone(pid: u32) -> bool {
-    !Path::new(&format!("/proc/{pid}")).exists()
+    if cfg!(unix) {
+        return !Path::new(&format!("/proc/{pid}")).exists();
+    }
+    let filter = format!("PID eq {pid}");
+    let list = Command::new("tasklist")
+        .args(["/NH", "/FI", &filter])
+        .output();
+    !String::from_utf8_lossy(&list.unwrap().stdout).contains("aria2c")
 }
 
 #[test]
@@ -179,6 +185,19 @@ fn hash_mismatch() {
 
 #[test]
 fn stops_and_resumes() {
+    stop_and_resume(drop);
+}
+
+/// What Windows does, tried on every system.
+#[test]
+fn stops_and_resumes_by_pausing() {
+    stop_and_resume(|mut aria| {
+        aria.pause_all();
+        aria.child.get_mut().kill().unwrap();
+    });
+}
+
+fn stop_and_resume(close: impl Fn(Aria2)) {
     let (tmp, body) = (Temp::new(), data(6_000_000));
     let hash = tmp.sha256(&body);
     // Slow, so that it is still downloading when it is stopped.
@@ -190,7 +209,7 @@ fn stops_and_resumes() {
     wait_for(&aria, &gid, |s| s.done > 1_000_000);
     assert_ne!(aria.status(&gid).unwrap().state, State::Complete);
     let closing = Instant::now();
-    drop(aria);
+    close(aria);
     // Polaris waits for this every time it pauses.
     assert!(closing.elapsed() < Duration::from_secs(2));
     assert!(tmp.0.join("a.iso.aria2").exists());
@@ -275,15 +294,21 @@ fn rejects_malicious_input() {
 fn process_is_isolated_and_closed_on_drop() {
     let aria = Aria2::start(1).unwrap();
     let pid = aria.child.borrow().id();
+    #[cfg(unix)]
+    check_process(pid, &aria.secret);
+    drop(aria);
+    assert!(gone(pid));
+}
+
+#[cfg(unix)]
+fn check_process(pid: u32, secret: &str) {
     let cmdline = fs::read_to_string(format!("/proc/{pid}/cmdline")).unwrap();
-    assert!(!cmdline.contains(&aria.secret));
+    assert!(!cmdline.contains(secret));
     let conf = cmdline.split('\0').find(|a| a.ends_with("aria2.conf"));
     assert!(!Path::new(conf.unwrap()).exists());
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
     let group = stat.rsplit(") ").next().unwrap().split(' ').nth(2).unwrap();
     assert_eq!(group, pid.to_string());
-    drop(aria);
-    assert!(gone(pid));
 }
 
 #[test]
@@ -337,6 +362,9 @@ fn verifies_sha1() {
     fs::write(tmp.0.join("reference"), &body).unwrap();
     let hash = hash_of(&tmp.0.join("reference"), 40).unwrap();
     assert_eq!(hash.len(), 40);
+    fs::write(tmp.0.join("abc"), "abc").unwrap();
+    let known = hash_of(&tmp.0.join("abc"), 40).unwrap();
+    assert_eq!(known, "a9993e364706816aba3e25717850c26c9cd0d89d");
     let gid = aria
         .add(&server.url("ok"), &tmp.0, "a", Some(&hash))
         .unwrap();

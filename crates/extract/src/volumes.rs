@@ -3,7 +3,6 @@
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, BufReader, Read};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -29,7 +28,7 @@ pub fn kind(path: &Path) -> Option<Kind> {
     let ext = path.extension()?.to_ascii_lowercase();
     let zip = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"];
     if head.starts_with(RAR4) || head.starts_with(RAR5) {
-        let first = part_digits(path.file_name()?.as_bytes())
+        let first = part_digits(path.file_name()?.as_encoded_bytes())
             .is_none_or(|d| str::from_utf8(d).is_ok_and(|d| d.parse() == Ok(1)));
         (ext == "rar" && first).then_some(Kind::Rar)
     } else if head.starts_with(b"7z\xbc\xaf\x27\x1c") || zip.iter().any(|z| head.starts_with(*z)) {
@@ -56,7 +55,7 @@ fn part_digits(name: &[u8]) -> Option<&[u8]> {
 
 /// The next part by name; `None` if the name is not a multipart one.
 fn next(path: &Path) -> Option<PathBuf> {
-    let name = path.file_name()?.as_bytes();
+    let name = path.file_name()?.as_encoded_bytes();
     let (head, ext) = name.split_at(name.len().checked_sub(3)?);
     let bump = |digits: &[u8]| -> Option<Vec<u8>> {
         let n: u64 = str::from_utf8(digits).ok()?.parse().ok()?;
@@ -70,7 +69,10 @@ fn next(path: &Path) -> Option<PathBuf> {
             }
             None => [head, &ext[..1], b"00"].concat(),
         }
-    } else if !head.ends_with(b".") || !ext[1..].iter().all(u8::is_ascii_digit) {
+    } else if !head.ends_with(b".")
+        || !ext[0].is_ascii_alphanumeric()
+        || !ext[1..].iter().all(u8::is_ascii_digit)
+    {
         return None;
     } else if ext[0].is_ascii_digit() {
         [head, &bump(ext)?].concat()
@@ -80,7 +82,9 @@ fn next(path: &Path) -> Option<PathBuf> {
     } else {
         [head, &ext[..1], &bump(&ext[1..])?].concat()
     };
-    Some(path.with_file_name(OsString::from_vec(new)))
+    // SAFETY: the bytes of a valid name, where only ASCII characters were replaced by others.
+    let new = unsafe { OsString::from_encoded_bytes_unchecked(new) };
+    Some(path.with_file_name(new))
 }
 
 /// The last part present without gaps, and the name of the one that would follow.
@@ -102,7 +106,7 @@ pub fn check_rar(first: &Path) -> Result<()> {
         // shortcut: encrypted headers hide the flag, so assume the last part is smaller than the
         // others. A lone .rar missing its .r00 goes undetected.
         Ok(None) => {
-            (last != first || part_digits(first.as_os_str().as_bytes()).is_some())
+            (last != first || part_digits(first.as_os_str().as_encoded_bytes()).is_some())
                 && last.metadata()?.len() == first.metadata()?.len()
         }
         Err(e) => bail!("could not read {}: {e}", name(&last)),

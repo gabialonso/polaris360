@@ -1,11 +1,7 @@
 use std::cell::RefCell;
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
-use std::net::TcpListener;
-use std::os::unix::{
-    fs::{DirBuilderExt, OpenOptionsExt},
-    process::CommandExt,
-};
+use std::io::{self, ErrorKind, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
@@ -13,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
+use sha1::{Digest, Sha1};
+use sha2::Sha256;
 
 #[cfg(test)]
 mod tests;
@@ -77,17 +75,21 @@ impl Aria2 {
     fn spawn(max_downloads: u32, port: u16) -> Result<Self> {
         let secret = random_hex()?;
         let conf_dir = std::env::temp_dir().join(format!("polaris-aria2-{}", random_hex()?));
-        DirBuilder::new().mode(0o700).create(&conf_dir)?;
+        // On Windows the temporary folder already belongs to the user alone.
+        let mut dir = DirBuilder::new();
+        let mut file = OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+            dir.mode(0o700);
+            file.mode(0o600);
+        }
+        dir.create(&conf_dir)?;
         let _cleanup = RemoveDir(&conf_dir);
         let conf = conf_dir.join("aria2.conf");
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&conf)?
-            .write_all(
-                format!(
-                    "enable-rpc=true\n\
+        file.write(true).create_new(true).open(&conf)?.write_all(
+            format!(
+                "enable-rpc=true\n\
                      rpc-listen-all=false\n\
                      rpc-listen-port={port}\n\
                      rpc-secret={secret}\n\
@@ -105,18 +107,18 @@ impl Aria2 {
                      split=8\n\
                      max-connection-per-server=8\n\
                      min-split-size=1M\n",
-                    std::process::id()
-                )
-                .as_bytes(),
-            )?;
+                std::process::id()
+            )
+            .as_bytes(),
+        )?;
 
-        let child = Command::new("aria2c")
+        let mut command = Command::new("aria2c");
+        detach(&mut command);
+        let child = command
             .arg("--conf-path")
             .arg(&conf)
             // Error messages in English, whatever the user's language.
             .env("LC_ALL", "C.UTF-8")
-            // Its own group: the terminal's Ctrl+C does not reach it, Polaris shuts it down.
-            .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -143,9 +145,12 @@ impl Aria2 {
 
     fn wait_listening(&mut self) {
         let limit = Instant::now() + Duration::from_secs(5);
+        let address = ([127, 0, 0, 1], self.port).into();
+        // Windows takes 2 s to give up on a closed port by itself.
+        let patience = Duration::from_millis(200);
         while Instant::now() < limit
             && matches!(self.child.get_mut().try_wait(), Ok(None))
-            && std::net::TcpStream::connect(("127.0.0.1", self.port)).is_err()
+            && TcpStream::connect_timeout(&address, patience).is_err()
         {
             sleep(Duration::from_millis(20));
         }
@@ -292,16 +297,56 @@ impl Aria2 {
     }
 }
 
+/// The terminal's Ctrl+C does not reach it: Polaris shuts it down.
+#[cfg(unix)]
+fn detach(command: &mut Command) {
+    std::os::unix::process::CommandExt::process_group(command, 0);
+}
+
+/// Its own console, without a window: the Ctrl+C of ours does not reach it either.
+#[cfg(windows)]
+fn detach(command: &mut Command) {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::os::windows::process::CommandExt::creation_flags(command, CREATE_NO_WINDOW);
+}
+
+impl Aria2 {
+    /// Asks it to save its progress and exit, like Ctrl+C. Whether it will.
+    #[cfg(unix)]
+    fn quit(&self) -> bool {
+        // Asked over RPC, it would first wait 3 s.
+        Command::new("kill")
+            .arg(self.child.borrow().id().to_string())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    /// Windows cannot send it a signal: a download saves its progress when it is paused, and then
+    /// there is nothing to lose by killing it.
+    #[cfg(windows)]
+    fn quit(&self) -> bool {
+        self.pause_all();
+        false
+    }
+
+    #[cfg(any(windows, test))]
+    fn pause_all(&self) {
+        let limit = Instant::now() + Duration::from_secs(10);
+        let mut waiting = self.call("aria2.forcePauseAll", vec![]).is_ok();
+        while waiting && Instant::now() < limit {
+            sleep(Duration::from_millis(20));
+            waiting = self
+                .call("aria2.getGlobalStat", vec![])
+                .is_ok_and(|stat| stat["numActive"] != "0");
+        }
+    }
+}
+
 impl Drop for Aria2 {
     fn drop(&mut self) {
+        let quitting = self.alive() && self.quit();
         let child = self.child.get_mut();
-        // Like Ctrl+C: it saves its progress and exits. Asked over RPC, it would first wait 3 s.
-        if matches!(child.try_wait(), Ok(None))
-            && Command::new("kill")
-                .arg(child.id().to_string())
-                .status()
-                .is_ok_and(|status| status.success())
-        {
+        if quitting {
             let limit = Instant::now() + Duration::from_secs(10);
             while Instant::now() < limit && matches!(child.try_wait(), Ok(None)) {
                 sleep(Duration::from_millis(20));
@@ -327,7 +372,7 @@ fn free_port() -> Result<u16> {
 
 fn random_hex() -> Result<String> {
     let mut bytes = [0u8; 32];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    getrandom::fill(&mut bytes)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -359,14 +404,20 @@ fn check_name(name: &str) -> Result<()> {
 
 /// `len` is the length of the hash in hexadecimal.
 fn hash_of(file: &Path, len: usize) -> Result<String> {
-    let program = if len == 40 { "sha1sum" } else { "sha256sum" };
-    let out = Command::new(program)
-        .stdin(File::open(file)?)
-        .output()
-        .with_context(|| format!("could not run {program}"))?;
-    ensure!(out.status.success(), "could not read {}", file.display());
-    let text = String::from_utf8(out.stdout)?;
-    Ok(text.split(' ').next().unwrap_or_default().into())
+    fn read<H: Digest + Write>(file: &Path) -> io::Result<String> {
+        let mut hash = H::new();
+        io::copy(
+            &mut io::BufReader::with_capacity(1 << 20, File::open(file)?),
+            &mut hash,
+        )?;
+        Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    }
+    if len == 40 {
+        read::<Sha1>(file)
+    } else {
+        read::<Sha256>(file)
+    }
+    .with_context(|| format!("could not read {}", file.display()))
 }
 
 /// Codes from the EXIT STATUS section of aria2c(1).

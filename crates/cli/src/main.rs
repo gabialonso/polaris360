@@ -1,6 +1,6 @@
 use std::{
     env, fs,
-    io::{self, BufRead, BufReader, IsTerminal, Write},
+    io::{self, IsTerminal, Write},
     path::Path,
     process::{Command, ExitCode},
     sync::atomic::{AtomicBool, Ordering},
@@ -197,6 +197,45 @@ fn catch_ctrl_c() -> anyhow::Result<()> {
     .context("could not set up Ctrl+C")
 }
 
+#[cfg(windows)]
+fn echo(on: bool) -> anyhow::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Console::{ENABLE_ECHO_INPUT, GetConsoleMode, SetConsoleMode};
+    let input = io::stdin().as_raw_handle();
+    let mut mode = 0;
+    // SAFETY: the handle belongs to this process and `mode` outlives the call.
+    let known = unsafe { GetConsoleMode(input, &mut mode) } != 0;
+    ensure!(known, "a terminal is needed to type the password");
+    let mode = if on {
+        mode | ENABLE_ECHO_INPUT
+    } else {
+        mode & !ENABLE_ECHO_INPUT
+    };
+    // SAFETY: as above.
+    ensure!(
+        unsafe { SetConsoleMode(input, mode) } != 0,
+        "could not hide the password"
+    );
+    HIDDEN.store(!on, Ordering::Relaxed);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn read_line() -> io::Result<String> {
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    Ok(line)
+}
+
+#[cfg(unix)]
+fn read_line() -> io::Result<String> {
+    use io::BufRead;
+    let mut line = String::new();
+    io::BufReader::new(fs::File::open("/dev/tty")?).read_line(&mut line)?;
+    Ok(line)
+}
+
+#[cfg(unix)]
 fn echo(on: bool) -> anyhow::Result<()> {
     let status = Command::new("stty")
         .arg(if on { "echo" } else { "-echo" })
@@ -212,11 +251,10 @@ fn echo(on: bool) -> anyhow::Result<()> {
 fn ask_password() -> anyhow::Result<String> {
     echo(false)?;
     let _ = write!(io::stderr(), "Contraseña: ");
-    let mut line = String::new();
-    let read = fs::File::open("/dev/tty").and_then(|tty| BufReader::new(tty).read_line(&mut line));
+    let line = read_line();
     echo(true)?;
     let _ = writeln!(io::stderr());
-    read.context("could not read the password")?;
+    let line = line.context("could not read the password")?;
     let password = line.trim_end_matches(['\r', '\n']);
     ensure!(!password.is_empty(), "no se escribió contraseña");
     Ok(password.to_owned())

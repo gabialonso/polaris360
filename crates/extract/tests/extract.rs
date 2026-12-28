@@ -1,9 +1,13 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
-use polaris_extract::{ExtractError, extract, is_archive};
+use polaris_extract::{ExtractError, is_archive};
+
+fn extract(archive: &Path, dest: &Path, password: Option<&str>) -> Result<(), ExtractError> {
+    polaris_extract::extract(archive, dest, password, &AtomicBool::new(false))
+}
 
 /// Test folder that deletes itself.
 struct Dir(PathBuf);
@@ -118,6 +122,8 @@ fn zip_and_7z() {
     }
 }
 
+// Windows does not allow `*` in a name.
+#[cfg(unix)]
 #[test]
 fn wildcard_name() {
     let dir = Dir::seven("wildcard", "x.7z", &[]);
@@ -183,8 +189,11 @@ fn existing_destination() {
     fs::create_dir(dir.0.join("out")).unwrap();
     dir.fails_with("a.zip", None, "already exists");
     fs::remove_dir(dir.0.join("out")).unwrap();
-    std::os::unix::fs::symlink("nothing", dir.0.join("out")).unwrap();
-    dir.fails_with("a.zip", None, "already exists");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("nothing", dir.0.join("out")).unwrap();
+        dir.fails_with("a.zip", None, "already exists");
+    }
 }
 
 #[test]
@@ -213,6 +222,8 @@ fn malicious_zip() {
     }
 }
 
+// On Windows every link is refused.
+#[cfg(unix)]
 #[test]
 fn inner_link() {
     let out = Dir::fixture("zip-inner-link");
@@ -220,8 +231,10 @@ fn inner_link() {
     assert_eq!(fs::read(dest.join("l")).unwrap(), b"hello");
 }
 
+#[cfg(unix)]
 #[test]
 fn folder_without_permissions() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = Dir::fixture("zip-closed");
     let dest = dir.extract("a.zip", None).unwrap();
     assert_eq!(fs::read(dest.join("d/a.txt")).unwrap(), b"hello");

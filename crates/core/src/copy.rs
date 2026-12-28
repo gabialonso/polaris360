@@ -2,7 +2,7 @@
 
 use std::{
     fs::{self, File},
-    os::unix::fs::FileExt,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
@@ -26,7 +26,10 @@ pub fn destinations(game: &Game, group: &str) -> Result<Vec<(PathBuf, PathBuf)>>
         kind if kind == "GOD" || kind.starts_with("STFS") => {
             let mut content = [0; 4];
             File::open(&game.path)
-                .and_then(|file| file.read_exact_at(&mut content, 0x344))
+                .and_then(|mut file| {
+                    file.seek(SeekFrom::Start(0x344))?;
+                    file.read_exact(&mut content)
+                })
                 .with_context(|| format!("could not read {}", game.path.display()))?;
             let to = PathBuf::from(format!(
                 "Content/0000000000000000/{:08X}/{:08X}",
