@@ -53,7 +53,11 @@ try {
         Compress-Archive "$work\web\note.txt" "$work\web\demo.zip"
         $script:web = Start-Process $python '-m', 'http.server', '8765', '--bind', '127.0.0.1' `
             -WorkingDirectory "$work\web" -PassThru -WindowStyle Hidden
-        Start-Sleep 3
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Connection 127.0.0.1 -TcpPort 8765 -Quiet)) {
+            if ($watch.Elapsed.TotalSeconds -gt 30) { throw 'the local server did not start' }
+            Start-Sleep -Milliseconds 200
+        }
         $text = & "$installed\polaris.exe" add --dir "$work\games" http://127.0.0.1:8765/demo.zip 2>&1 | Out-String
         $note = Get-ChildItem "$work\games" -Recurse -Filter note.txt
         if (-not $note -or (Get-Content $note) -ne 'hello') { throw "nothing was extracted: $text" }

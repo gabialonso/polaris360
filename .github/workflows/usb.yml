@@ -61,7 +61,11 @@ jobs:
           mkdir $WORK/c && sudo ntfs-3g /dev/$part $WORK/c
           sudo mkdir -p $WORK/c/Windows/Panther
           sudo cp tests/usb/unattend.xml $WORK/c/Windows/Panther/unattend.xml
-          sudo cp tests/usb/start.cmd "$WORK/c/ProgramData/Microsoft/Windows/Start Menu/Programs/StartUp/polaris-test.cmd"
+          menu="$WORK/c/ProgramData/Microsoft/Windows/Start Menu/Programs"
+          startup=$(sudo find "$menu" -maxdepth 1 -iname startup)
+          sudo mkdir -p "${startup:=$menu/StartUp}"
+          sudo cp tests/usb/start.cmd "$startup/polaris-test.cmd"
+          sudo ls -la "$menu" "$startup"
           sudo umount $WORK/c && sudo qemu-nbd -d /dev/nbd0
           sudo chown $USER $WORK/windows.qcow2
       - run: python3 tests/usb/host.py --windows $WORK/windows.qcow2 --share $WORK/share --out $WORK/out
