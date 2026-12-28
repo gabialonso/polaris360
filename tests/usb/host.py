@@ -161,7 +161,7 @@ if not finished:
 partition = f"{stick}@@1M"
 subprocess.run(["mdir", "-/", "-b", "-i", partition, "::"], check=True)
 copied = subprocess.run(
-    ["mtype", "-i", partition, "::/Content/0000000000000000/1234ABCD/00000002/map"],
+    ["mtype", "-i", partition, "::/Content/0000000000000000/FFED0001/00000002/map"],
     capture_output=True, check=True).stdout
 assert copied == game, "the game on the drive is not the one that was downloaded"
 with open(stick, "rb") as image, open(args.out / "partition.img", "wb") as volume:

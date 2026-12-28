@@ -49,7 +49,7 @@ try {
         Start-Sleep 5
         Send-Host 'pull'
     }
-    Wait-UiElement @{ Name = 'El USB se desconectó*' } -Seconds 60
+    Wait-UiElement @{ Name = 'Map: El USB se desconectó*' } -Seconds 60
     Wait-UiElement $drive -Gone -Seconds 30
 
     Invoke-Step 'plug' 'USB drive, again' { Send-Host 'plug' }
