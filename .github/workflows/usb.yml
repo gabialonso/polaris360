@@ -3,13 +3,20 @@
 # --------------------------------------------------------------------------------------------
 # The installer on a real Windows with an emulated USB drive: finding it, copying, pulling it out halfway
 # and ejecting it. Windows is the evaluation image that Microsoft offers for tests. It is a 10 GB
-# download, so this only runs when something about drives changes or when asked for.
+# download, so this only runs when something about drives changes, when asked for, or before a release.
+# A release brings the installer it is going to publish; otherwise one is built here.
 # ============================================================================================
 
 name: USB
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      built:
+        type: boolean
+        default: true
   push:
+    branches: ['**']
     paths:
       - .github/workflows/usb.yml
       - crates/usb/**
@@ -18,6 +25,7 @@ permissions:
   contents: read
 jobs:
   installer:
+    if: ${{ !inputs.built }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +39,7 @@ jobs:
 
   drive:
     needs: installer
+    if: ${{ !cancelled() && (inputs.built || needs.installer.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:

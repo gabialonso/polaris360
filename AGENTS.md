@@ -72,7 +72,7 @@ XDG_DATA_HOME=$(mktemp -d) cargo run --bin polaris360   # real app, empty queue
 
 The tests need `aria2c`, 7-Zip and `unar`. Use invented games for tests and screenshots.
 
-**Release** (after approval): set the version in `Cargo.toml` and `packaging/*.metainfo.xml`; date the changelog section; run `cargo update --workspace`; commit; push `main`; push the tag `vX.Y.Z`. CI builds the Flatpak and the installer, tries both and publishes them if everything passed.
+**Release** (after approval): set the version in `Cargo.toml` and `packaging/*.metainfo.xml`; date the changelog section; run `cargo update --workspace`; commit; push `main`; push the tag `vX.Y.Z`. CI builds the Flatpak and the installer, tries both, also with the emulated USB drive, and publishes them if everything passed.
 
 ## State
 
@@ -89,7 +89,7 @@ Not built: automatic covers, cover editor, macOS.
 
 ### Windows
 
-Published since 0.5.0. Tested only on Windows Server 2022 and 2025, never on Windows 10 or 11 themselves, nor with a real USB drive or a real game. `ci.yml` copies to a virtual FAT32 disk, which uses the same file system driver but another way to be found and ejected. `usb.yml` covers that part: `tests/usb` starts an evaluation Windows in QEMU, logs in a user who is not an administrator, and plugs in, pulls out and ejects an emulated USB drive. It downloads 10 GB, so it only runs when `crates/usb` or the test change, or by hand; run it before a release.
+Published since 0.5.0. Tested only on Windows Server 2022 and 2025, never on Windows 10 or 11 themselves, nor with a real USB drive or a real game. `ci.yml` copies to a virtual FAT32 disk, which uses the same file system driver but another way to be found and ejected. `usb.yml` covers that part: `tests/usb` starts an evaluation Windows in QEMU, logs in a user who is not an administrator, and plugs in, pulls out and ejects an emulated USB drive. It downloads 10 GB, so it only runs when `crates/usb` or the test change, by hand, or before a release, which needs it to pass.
 
 What differs from Linux:
 
