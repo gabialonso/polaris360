@@ -367,6 +367,7 @@ mod tests {
             false,
         );
         assert!(rows.is_empty());
+        drop(queue);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

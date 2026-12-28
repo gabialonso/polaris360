@@ -223,8 +223,17 @@ fn not_an_archive() {
 /* =============================================================================================
  * Malicious and odd ZIPs
  * ---------------------------------------------------------------------------------------------
- * Windows refuses every link, also the ones that stay inside.
+ * Windows refuses every link, also the ones that stay inside, before looking at where it leads:
+ * there the error only has to be about a link.
  * =========================================================================================== */
+
+fn reason(text: &str) -> &str {
+    if cfg!(windows) && text.contains("link") {
+        "link"
+    } else {
+        text
+    }
+}
 
 #[test]
 fn malicious_zip() {
@@ -237,7 +246,7 @@ fn malicious_zip() {
         ("zip-twice", "through a link"),
         ("zip-bomb", "damaged"),
     ] {
-        Dir::fixture(case).fails_with("a.zip", None, text);
+        Dir::fixture(case).fails_with("a.zip", None, reason(text));
     }
 }
 
@@ -323,6 +332,6 @@ fn bad_rar() {
         ("rar-through", "link"),
         ("rar-lying", ""),
     ] {
-        Dir::fixture(case).fails_with("a.rar", None, text);
+        Dir::fixture(case).fails_with("a.rar", None, reason(text));
     }
 }
