@@ -17,8 +17,7 @@
 
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
-use std::os::unix::fs::FileExt;
+use std::io::{self, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, ensure};
@@ -172,10 +171,29 @@ impl Volume {
             offset + buf.len() as u64 <= table.size as u64,
             "corrupt directory table"
         );
-        self.file
-            .read_exact_at(buf, self.root_offset + table.start() + offset)
-            .context("truncated directory table")
+        let position = self.root_offset + table.start() + offset;
+        read_exact_at(&self.file, buf, position).context("truncated directory table")
     }
+}
+
+#[cfg(unix)]
+fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
+}
+
+/// Moves the cursor of the file, so `Volume::reader` always places it again.
+#[cfg(windows)]
+fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !buf.is_empty() {
+        let read = file.seek_read(buf, offset)?;
+        if read == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        buf = &mut buf[read..];
+        offset += read as u64;
+    }
+    Ok(())
 }
 
 /// Names come from the ISO: only what is safe here and valid on FAT32 gets through.

@@ -13,6 +13,20 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
+  # Only the crates that already work on Windows; add each one as it is ported.
+  windows:
+    runs-on: windows-latest
+    env:
+      CRATES: -p polaris-xbox -p polaris-aurora -p polaris-resolvers
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy $CRATES --all-targets --locked -- -D warnings
+      - run: cargo test $CRATES --locked
+
   # Every push builds the package; a version tag also publishes it.
   flatpak:
     runs-on: ubuntu-latest

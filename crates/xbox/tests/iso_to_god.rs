@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::os::unix::fs::FileExt;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use polaris_xbox::{Detected, Kind, detect, iso_to_god, iso_to_xex};
@@ -27,6 +27,11 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+fn write_at(mut file: &File, data: &[u8], offset: u64) {
+    file.seek(SeekFrom::Start(offset)).unwrap();
+    file.write_all(data).unwrap();
 }
 
 fn entry(sector: u32, size: u32, attributes: u8, name: &str) -> Vec<u8> {
@@ -64,19 +69,18 @@ fn build_iso(path: &Path, root: u64, len: u64, table: &[u8], exe: &[u8]) {
     iso.set_len(root + len).unwrap();
     // A distinct mark every 64 KiB to catch out-of-order blocks.
     for offset in (0x20000..len - 8).step_by(0x10000) {
-        iso.write_all_at(&offset.to_le_bytes(), root + offset)
-            .unwrap();
+        write_at(&iso, &offset.to_le_bytes(), root + offset);
     }
 
     let mut table = table.to_vec();
     table.resize(table.len().next_multiple_of(SECTOR as usize), 0xff);
-    iso.write_all_at(&table, root + 33 * SECTOR).unwrap();
+    write_at(&iso, &table, root + 33 * SECTOR);
 
     let mut descriptor = b"MICROSOFT*XBOX*MEDIA".to_vec();
     descriptor.extend(33u32.to_le_bytes());
     descriptor.extend((table.len() as u32).to_le_bytes());
-    iso.write_all_at(&descriptor, root + 0x20 * SECTOR).unwrap();
-    iso.write_all_at(exe, root + 40 * SECTOR).unwrap();
+    write_at(&iso, &descriptor, root + 0x20 * SECTOR);
+    write_at(&iso, exe, root + 40 * SECTOR);
 }
 
 fn xex() -> Vec<u8> {
@@ -129,7 +133,7 @@ fn verify(iso: &Path, root: u64, out: &Path, header: &Path, used: u64, part_coun
     let expected: Vec<_> = (0..part_count).map(|i| format!("Data{i:04}")).collect();
     assert_eq!(names(&data_dir), expected);
 
-    let iso = File::open(iso).unwrap();
+    let mut iso = File::open(iso).unwrap();
     let mut position = root;
     let mut total = 0;
     let mut next_master = None;
@@ -155,7 +159,8 @@ fn verify(iso: &Path, root: u64, out: &Path, header: &Path, used: u64, part_coun
             assert!(block_hashes.flatten().all(|b| *b == 0));
 
             let mut original = vec![0; data.len()];
-            iso.read_exact_at(&mut original, position).unwrap();
+            iso.seek(SeekFrom::Start(position)).unwrap();
+            iso.read_exact(&mut original).unwrap();
             assert!(original == data, "data differs in {name}");
             position += data.len() as u64;
         }
@@ -300,7 +305,7 @@ fn deeply_nested_directories_are_rejected() {
     for sector in 34..34 + count {
         let mut table = entry(sector + 1, 0x800, 0x10, "a");
         table.resize(SECTOR as usize, 0xff);
-        file.write_all_at(&table, sector as u64 * SECTOR).unwrap();
+        write_at(&file, &table, sector as u64 * SECTOR);
     }
     assert_rejected(&iso, &dir.0.join("god"), "nested too deeply");
 }
@@ -362,7 +367,7 @@ fn extracts_every_file_and_folder() {
 
     let file = File::options().write(true).open(&iso).unwrap();
     let write_sector = |sector: u64, data: &[u8]| {
-        file.write_all_at(data, XGD3 + sector * SECTOR).unwrap();
+        write_at(&file, data, XGD3 + sector * SECTOR);
     };
     let media = table(&[
         entry(0, 0, 0x20, "empty.bin"),
@@ -445,6 +450,8 @@ fn files_larger_than_the_iso_in_total_are_rejected() {
     assert!(!out.exists());
 }
 
+// Relies on PATH_MAX, which Windows does not have.
+#[cfg(unix)]
 #[test]
 fn failure_midway_reports_the_incomplete_folder() {
     let dir = Dir::new("midway");
@@ -493,7 +500,7 @@ fn write(path: PathBuf, data: &[u8]) {
     fs::write(path, data).unwrap();
 }
 
-/// Paths relative to `dir`, sorted.
+/// Paths relative to `dir`, with `/` on every system, sorted.
 fn found(dir: &Path) -> Vec<(String, Detected)> {
     let mut found: Vec<_> = detect(dir)
         .unwrap()
@@ -505,7 +512,7 @@ fn found(dir: &Path) -> Vec<(String, Detected)> {
                     .unwrap()
                     .to_str()
                     .unwrap()
-                    .to_owned(),
+                    .replace('\\', "/"),
                 d,
             )
         })
@@ -602,12 +609,15 @@ fn bad_files_do_not_stop_detection() {
     let cycle = entry(33, 0x800, 0x10, "a");
     build_iso(&path("cycle.iso"), 0, 1 << 20, &cycle, &[]);
 
-    use std::os::unix::fs::{PermissionsExt, symlink};
-    write(path("no-permission"), &good);
-    fs::set_permissions(path("no-permission"), fs::Permissions::from_mode(0o000)).unwrap();
-    symlink(path("z"), path("link")).unwrap();
-    symlink(path("z/good"), path("file-link")).unwrap();
-    symlink(&dir.0, path("z/cycle")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        write(path("no-permission"), &good);
+        fs::set_permissions(path("no-permission"), fs::Permissions::from_mode(0o000)).unwrap();
+        symlink(path("z"), path("link")).unwrap();
+        symlink(path("z/good"), path("file-link")).unwrap();
+        symlink(&dir.0, path("z/cycle")).unwrap();
+    }
     write(path(&"n/".repeat(40)).join("deep"), &good);
 
     let paths: Vec<_> = found(&dir.0).into_iter().map(|(p, _)| p).collect();
