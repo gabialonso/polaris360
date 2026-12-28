@@ -23,13 +23,13 @@ function Start-UiTest([string]$Name, [string]$Output) {
 <# ============================================================================================
    Evidence
    --------------------------------------------------------------------------------------------
-   The picture shows the window, or the whole screen before it opens and after it closes. The tree has
-   one line per element, in the order they are read.
+   Every picture is the whole desktop, with the taskbar and the title bar of the window, so that it is
+   clear it runs on Windows. The window's own bounds leave out its title bar, which is why they are not
+   used. The tree has one line per element, in the order they are read.
    ============================================================================================ #>
 
 function Save-Picture([string]$Path) {
     $bounds = [Windows.Automation.AutomationElement]::RootElement.Current.BoundingRectangle
-    if ($script:Window) { $bounds = $script:Window.Current.BoundingRectangle }
     $picture = [Drawing.Bitmap]::new([int]$bounds.Width, [int]$bounds.Height)
     $canvas = [Drawing.Graphics]::FromImage($picture)
     try {
