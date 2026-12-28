@@ -5,14 +5,12 @@
  * the user accepts.
  * =========================================================================================== */
 
-use crate::i18n::t;
-#[cfg(target_os = "linux")]
-use std::sync::mpsc::Sender;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use anyhow::Result;
 use slint::{ComponentHandle, Model};
 
+use crate::i18n::t;
 use crate::{App, Offer, model};
 
 pub const SCHEME: &str = "polaris360:";
@@ -20,8 +18,26 @@ pub const SCHEME: &str = "polaris360:";
 /* =============================================================================================
  * One window
  * ---------------------------------------------------------------------------------------------
- * On Linux, a second start hands its link to the open window over D-Bus, and an empty link only
- * calls for it. Without a session bus each window works on its own.
+ * A second start hands its link to the open window and ends; an empty link only calls for it.
+ * If the open window cannot be reached, each one works on its own.
+ * =========================================================================================== */
+
+pub fn start(link: &str) -> Result<()> {
+    let (sender, links) = channel();
+    let _ = sender.send(link.to_owned());
+    let Some(_claim) = claim(link, sender)? else {
+        return Ok(());
+    };
+    let app = crate::window(None)?;
+    listen(&app, links);
+    app.run()?;
+    Ok(())
+}
+
+/* =============================================================================================
+ * One window on Linux
+ * ---------------------------------------------------------------------------------------------
+ * The open window owns a name on the session bus while it lives.
  * =========================================================================================== */
 
 #[cfg(target_os = "linux")]
@@ -40,33 +56,109 @@ impl Inbox {
     }
 }
 
-pub fn start(link: &str) -> Result<()> {
-    let (sender, links) = channel();
-    let _ = sender.send(link.to_owned());
-    #[cfg(target_os = "linux")]
-    let claim = claim(sender);
-    #[cfg(target_os = "linux")]
-    if matches!(claim, Err(zbus::Error::NameTaken)) {
-        let bus = zbus::blocking::Connection::session()?;
-        bus.call_method(Some(NAME), PATH, Some(NAME), "Open", &link)?;
-        return Ok(());
-    }
-    let app = crate::window(None)?;
-    listen(&app, links);
-    app.run()?;
-    Ok(())
-}
-
 #[cfg(target_os = "linux")]
-fn claim(sender: Sender<String>) -> zbus::Result<zbus::blocking::Connection> {
-    zbus::blocking::connection::Builder::session()
+fn claim(link: &str, sender: Sender<String>) -> Result<Option<impl Sized>> {
+    let bus = zbus::blocking::connection::Builder::session()
         .and_then(|bus| bus.serve_at(PATH, Inbox(sender)))
         .and_then(|bus| bus.name(NAME))
         .and_then(|bus| {
             bus.allow_name_replacements(false)
                 .replace_existing_names(false)
                 .build()
-        })
+        });
+    if matches!(bus, Err(zbus::Error::NameTaken)) {
+        let bus = zbus::blocking::Connection::session()?;
+        bus.call_method(Some(NAME), PATH, Some(NAME), "Open", &link)?;
+        return Ok(None);
+    }
+    Ok(Some(bus))
+}
+
+/* =============================================================================================
+ * One window on Windows
+ * ---------------------------------------------------------------------------------------------
+ * The open window owns a pipe of its session, which only its user can write to and no other
+ * computer can reach. The one that hands over its link lets the other come to the front. The
+ * mutex tells the installer that the app is open. SAFETY: the names outlive the calls, the pipe
+ * belongs to the file made from it, and the mutex is meant to last until the process ends.
+ * =========================================================================================== */
+
+#[cfg(windows)]
+fn claim(link: &str, sender: Sender<String>) -> Result<Option<impl Sized>> {
+    use std::os::windows::io::FromRawHandle;
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
+    use windows::Win32::System::Pipes::{
+        CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    };
+    use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::core::{HSTRING, w};
+
+    let mut session = 0;
+    unsafe { ProcessIdToSessionId(std::process::id(), &mut session)? };
+    let name = format!(r"\\.\pipe\polaris360-{session}");
+    let pipe = unsafe {
+        CreateNamedPipeW(
+            &HSTRING::from(&name),
+            PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            0,
+            MAX_LINK as u32,
+            0,
+            None,
+        )
+    };
+    if !pipe.is_invalid() {
+        let pipe = unsafe { std::fs::File::from_raw_handle(pipe.0) };
+        std::thread::spawn(move || receive(&pipe, &sender));
+    } else if hand_over(&name, link).is_ok() {
+        return Ok(None);
+    }
+    Ok(Some(unsafe { CreateMutexW(None, false, w!("Polaris360")) }))
+}
+
+#[cfg(windows)]
+const MAX_LINK: u64 = 64 << 10;
+
+#[cfg(windows)]
+fn receive(pipe: &std::fs::File, sender: &Sender<String>) {
+    use std::io::Read;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Pipes::{ConnectNamedPipe, DisconnectNamedPipe};
+
+    loop {
+        let handle = HANDLE(pipe.as_raw_handle());
+        let _ = unsafe { ConnectNamedPipe(handle, None) };
+        let mut link = String::new();
+        let read = pipe.take(MAX_LINK).read_to_string(&mut link);
+        let _ = unsafe { DisconnectNamedPipe(handle) };
+        if read.is_err() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        } else if sender.send(link).is_err() {
+            break;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn hand_over(pipe: &str, link: &str) -> Result<()> {
+    use std::io::Write;
+    use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    let mut tries = 0;
+    let mut pipe = loop {
+        match std::fs::OpenOptions::new().write(true).open(pipe) {
+            Ok(pipe) => break pipe,
+            Err(err) if tries == 20 => return Err(err.into()),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+        tries += 1;
+    };
+    pipe.write_all(link.as_bytes())?;
+    Ok(pipe.sync_all()?)
 }
 
 /* =============================================================================================

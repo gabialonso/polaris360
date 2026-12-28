@@ -54,7 +54,7 @@ impl Dir {
     fn problems(&self) -> String {
         let (items, mut problems) = scan(&self.path("src"), Path::new("Content/game")).unwrap();
         problems.extend(check_with(&items, &self.path("usb"), 1 << 40, 4096).unwrap());
-        problems.join("\n")
+        problems.join("\n").replace('\\', "/")
     }
 
     fn copy(&self, progress: &mut dyn FnMut(Progress) -> bool) -> Result<()> {

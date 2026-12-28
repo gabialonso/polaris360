@@ -124,7 +124,8 @@ function Get-Pattern($Element, $Pattern) {
 
 function Start-UiApp([string]$Path, [string[]]$Arguments, [string]$ErrorLog, [int]$Seconds = 30) {
     Invoke-Step 'start' "$(Split-Path -Leaf $Path) $Arguments" {
-        $script:App = Start-Process $Path $Arguments -PassThru -RedirectStandardError $ErrorLog
+        $extra = if ($Arguments) { @{ ArgumentList = $Arguments } } else { @{} }
+        $script:App = Start-Process $Path @extra -PassThru -RedirectStandardError $ErrorLog
         $null = $script:App.Handle
         $type = [Windows.Automation.AutomationElement]
         $condition = [Windows.Automation.AndCondition]::new(
@@ -210,4 +211,4 @@ function Assert-UiElement([hashtable]$Selector, [hashtable]$Is, [int]$Seconds = 
 }
 
 Export-ModuleMember Start-UiTest, Start-UiApp, Stop-UiApp, Remove-UiApp, Wait-UiElement, Invoke-UiClick, Set-UiText, Assert-UiElement
-Export-ModuleMember -Function Complete-Trace
+Export-ModuleMember -Function Invoke-Step, Complete-Trace

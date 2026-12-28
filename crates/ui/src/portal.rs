@@ -1,8 +1,11 @@
 /* =============================================================================================
  * File chooser
  * ---------------------------------------------------------------------------------------------
- * The one of the desktop, for a folder or an image. It blocks until the user answers and gives
- * nothing if they cancel. It listens before asking, so that the answer cannot be missed.
+ * The one of the system, for a folder or an image. It blocks until the user answers and gives
+ * nothing if they cancel. On Linux it is the portal of the desktop, and it listens before asking
+ * so that the answer cannot be missed. On Windows it opens over the window that asked for it.
+ * SAFETY: COM is started on this thread and stopped after the last use, and the path it gives is
+ * copied before it is released.
  * =========================================================================================== */
 
 use std::path::PathBuf;
@@ -52,7 +55,53 @@ pub fn pick(title: &str, folder: bool) -> Result<Option<PathBuf>> {
     Ok(uri.to_file_path().ok())
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn pick(_: &str, _: bool) -> Result<Option<PathBuf>> {
-    anyhow::bail!("not available on this system yet")
+#[cfg(windows)]
+pub fn pick(title: &str, folder: bool) -> Result<Option<PathBuf>> {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok()?;
+    let picked = ask(title, folder);
+    unsafe { CoUninitialize() };
+    Ok(picked?)
+}
+
+#[cfg(windows)]
+fn ask(title: &str, folder: bool) -> windows::core::Result<Option<PathBuf>> {
+    use windows::Win32::Foundation::ERROR_CANCELLED;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{
+        FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    use windows::core::{HSTRING, w};
+
+    unsafe {
+        let mut process = 0;
+        let front = GetForegroundWindow();
+        GetWindowThreadProcessId(front, Some(&mut process));
+        let owner = (process == std::process::id()).then_some(front);
+
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        dialog.SetTitle(&HSTRING::from(title))?;
+        let mut options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM;
+        if folder {
+            options |= FOS_PICKFOLDERS;
+        } else {
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
+                pszName: w!("PNG, JPEG"),
+                pszSpec: w!("*.png;*.jpg;*.jpeg"),
+            }])?;
+        }
+        dialog.SetOptions(options)?;
+        match dialog.Show(owner) {
+            Err(err) if err.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
+            shown => shown?,
+        }
+        let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let picked = PathBuf::from(path.to_hstring().to_os_string());
+        CoTaskMemFree(Some(path.0.cast()));
+        Ok(Some(picked))
+    }
 }

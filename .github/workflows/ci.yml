@@ -2,8 +2,9 @@
 # Checks and packages
 # --------------------------------------------------------------------------------------------
 # Linux and Windows run the same checks. The Windows runner already has 7-Zip; aria2 is the official
-# one, pinned by its checksum. A virtual FAT32 disk stands there for the USB drive. Every push also builds the Flatpak and installs it, to see that it is
-# complete; a version tag publishes it.
+# one, pinned by its checksum. A virtual FAT32 disk stands there for the USB drive. Every push also
+# builds the Flatpak and the installer and tries both installed. A version tag publishes the two, only
+# if everything passed.
 # ============================================================================================
 
 name: CI
@@ -38,12 +39,11 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
-      - run: cargo test -p polaris-usb --locked --test virtual_drive -- --ignored --nocapture
+      - if: ${{ !cancelled() }}
+        run: cargo test -p polaris-usb --locked --test virtual_drive -- --ignored --nocapture
 
   flatpak:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     env:
       ID: io.github.gabialonso.polaris360
       BUNDLE: polaris360-x86_64.flatpak
@@ -61,7 +61,38 @@ jobs:
         with:
           name: flatpak
           path: ${{ env.BUNDLE }}
-      - if: startsWith(github.ref, 'refs/tags/v')
-        run: gh release create "$GITHUB_REF_NAME" "$BUNDLE" --generate-notes
+
+  installer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: ./packaging/windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: target/installer/Polaris360-Setup.exe
+      - run: ./tests/ui/installed.ps1 -Setup target/installer/Polaris360-Setup.exe
+        timeout-minutes: 8
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installed-ui-test
+          path: target/ui-tests
+          if-no-files-found: warn
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, windows, flatpak, installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: gh release create "$GITHUB_REF_NAME" flatpak/polaris360-x86_64.flatpak installer/Polaris360-Setup.exe --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
