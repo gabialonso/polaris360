@@ -5,14 +5,14 @@ State on 27 December 2026, for whoever continues. Read [AGENTS.md](AGENTS.md) fi
 ## Where it is
 
 - Latest version: **0.4.0**, Linux only, as a Flatpak in Releases. The RPM was dropped; 0.3.2 was the last one.
-- `main` holds everything. There are no pending branches or unpublished work.
+- `main` holds everything that is published. The only pending branch is `windows`, described below.
 - The Flatpak was tried on a real desktop: window, download, ZIP and RAR extraction, password prompt, `polaris360:` link, and a 34 MB copy to a real FAT32 USB drive.
 
 ## Next: Windows
 
-The owner wants a Windows version, delivered as an `.exe`. Nothing has been written for it. AGENTS.md lists [what to replace and in which order](AGENTS.md#windows). To begin:
+The owner wants a Windows version, delivered as an `.exe`. The first stage is on the `windows` branch: `polaris-xbox`, `polaris-aurora` and `polaris-resolvers` build and pass their tests on `windows-latest`. AGENTS.md lists [what is left and in which order](AGENTS.md#windows). To go on:
 
-1. Add a `windows-latest` job to `.github/workflows/ci.yml` that builds and tests only `polaris-xbox`, `polaris-aurora` and `polaris-resolvers`. Add crates to it as they are ported.
+1. Port `extract`, `download`, `core` and `cli`, and add each one to `CRATES` in the `windows` job of `.github/workflows/ci.yml`. Tests for links, permissions and `PATH_MAX` run only on Linux.
 2. Keep one public function per task and put each system behind `cfg` inside its crate, as `crates/ui/src/portal.rs` does. Do not add a layer of traits for it.
 3. In `crates/extract`, RAR already works with only the official 7-Zip. Windows can carry `7zz.exe` or `7z.exe`; the code looks for a file named exactly `7zz` in `PATH`, which has to change there.
 4. The copy to USB is the delicate part. Nothing in it may overwrite, and every file has to be read back from the drive, not from memory. It needs a real Windows computer and a disposable USB drive.

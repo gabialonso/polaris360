@@ -86,7 +86,7 @@ Not built: automatic covers, cover editor, macOS.
 
 ### Windows
 
-**It does not compile on Windows yet.** Most crates use `std::os::unix` or `nix` without a `cfg`. What a port has to replace:
+**The app does not compile on Windows yet.** `xbox`, `aurora` and `resolvers` do: the `windows` job in CI builds and tests them. The other crates use `std::os::unix` or `nix` without a `cfg`. What is left to replace:
 
 | Where | Linux only | On Windows |
 |---|---|---|
@@ -95,11 +95,11 @@ Not built: automatic covers, cover editor, macOS.
 | `extract` | Unix permissions, `statvfs`, paths as bytes | `GetDiskFreeSpaceExW`; also reject reserved names, `:` and trailing dots |
 | `core` | `/proc/thread-self`, `kill`, file modes, `XDG_DATA_HOME` | Job objects to stop child programs, `%LOCALAPPDATA%` |
 | `download` | `kill`, `/dev/urandom`, `os::unix` | Child handle, a random source such as `getrandom` |
-| `xbox/src/xdvdfs.rs`, `core/src/copy.rs` | `FileExt::read_at` | `FileExt::seek_read` (it moves the cursor) |
+| `core/src/copy.rs` | `FileExt::read_exact_at` | `FileExt::seek_read` (it moves the cursor), as in `xbox/src/xdvdfs.rs` |
 | `ui` | Portal file chooser, D-Bus single window and links, `xdg-open` | Native dialog, named pipe or mutex, link scheme in the registry, `ShellExecute` |
 | `cli` | `/dev/tty`, `stty` | Console API |
 | Packaging | Flatpak | Installer that brings `aria2c` and 7-Zip (the official one also reads RAR) |
 
-Suggested order: add a `windows-latest` CI job; make `xbox`, `aurora` and `resolvers` pass; then `extract`, `download`, `core` and `cli`; then `usb`, with tests on a disposable drive; the window last. Keep Linux green in every step.
+Suggested order: `extract`, `download`, `core` and `cli`, adding each one to the `windows` job; then `usb`, with tests on a disposable drive; the window last. Keep Linux green in every step.
 
 Until then, develop on Windows inside WSL2 (not tried yet). WSL2 does not see USB drives by itself.
