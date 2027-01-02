@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.1] — 2027-01-02
+
 ### Fixed
 - Game updates (title updates) are no longer left out: they are listed and copied to the USB drive with the game.
 
