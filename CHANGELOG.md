@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- Game updates (title updates) are no longer left out: they are listed and copied to the USB drive with the game.
+
 ## [0.5.0] — 2026-12-28
 
 ### Added

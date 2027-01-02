@@ -599,6 +599,18 @@ fn detects_every_kind_by_content() {
 }
 
 #[test]
+fn title_updates_have_metadata_version_zero() {
+    let dir = Dir::new("update");
+    for (name, content_type) in [("update", 0xb0000), ("dlc", 2)] {
+        let mut header = container(b"LIVE", content_type, "", "Game");
+        header[0x348..0x34c].fill(0);
+        write(dir.0.join(name), &header);
+    }
+    let paths: Vec<_> = found(&dir.0).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(paths, ["update"]);
+}
+
+#[test]
 fn executable_in_the_root_is_the_folder_itself() {
     let dir = Dir::new("root");
     write(dir.0.join("default.xex"), &xex());

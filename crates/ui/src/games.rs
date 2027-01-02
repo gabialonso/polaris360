@@ -69,6 +69,7 @@ fn ready(game: &polaris_core::Game, group: &Group, files: &[File], live: &Live) 
             "XBE folder (original Xbox)" => "XBE",
             "GOD" | "incomplete GOD" => "GOD",
             "ISO" => "ISO",
+            "STFS, content type 000B0000" => "TU",
             _ => "DLC",
         },
         step: 6,

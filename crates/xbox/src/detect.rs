@@ -121,7 +121,7 @@ fn from_executable(kind: Kind, path: &Path, info: &TitleExecutionInfo) -> Detect
  * ---------------------------------------------------------------------------------------------
  * Offsets from https://free60.org/System-Software/Formats/STFS/; those of the type, MediaID,
  * TitleID and names match `con_header.rs` in iso2god. The metadata version rules out files that
- * merely start with the same magic.
+ * merely start with the same magic; title updates carry version 0.
  * =========================================================================================== */
 
 fn read_container(path: &Path) -> anyhow::Result<Detected> {
@@ -135,8 +135,11 @@ fn read_container(path: &Path) -> anyhow::Result<Detected> {
     file.read_exact(&mut header[4..])?;
 
     let word = |at: usize| u32::from_be_bytes(std::array::from_fn(|i| header[at + i]));
-    ensure!(matches!(word(0x348), 1 | 2), "invalid header");
     let content_type = word(0x344);
+    ensure!(
+        matches!((word(0x348), content_type), (1 | 2, _) | (0, 0xB0000)),
+        "invalid header"
+    );
     let title_id = word(0x360);
     let is_god = [ContentType::GamesOnDemand, ContentType::XboxOriginal]
         .iter()
